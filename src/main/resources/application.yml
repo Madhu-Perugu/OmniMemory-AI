@@ -1,0 +1,14 @@
+spring:
+  application:
+    name: omnimemory-ai
+  datasource:
+    url: jdbc:sqlite:omnimemory.db
+    driver-class-name: org.sqlite.JDBC
+  jpa:
+    database-platform: org.hibernate.community.dialect.SQLiteDialect
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+
+server:
+  port: 8080
