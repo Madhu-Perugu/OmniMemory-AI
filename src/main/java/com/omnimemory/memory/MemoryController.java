@@ -1,0 +1,76 @@
+package com.omnimemory.memory;
+
+import com.omnimemory.auth.CurrentUser;
+import com.omnimemory.auth.UserPrincipal;
+import com.omnimemory.memory.dto.CreateMemoryRequest;
+import com.omnimemory.memory.dto.MemoryResponse;
+import com.omnimemory.memory.dto.UpdateMemoryRequest;
+import jakarta.validation.Valid;
+import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * REST endpoints for storing, searching, updating, and deactivating memories.
+ */
+@RestController
+@RequestMapping("/api/v1/memories")
+public class MemoryController {
+
+    private final MemoryService memoryService;
+
+    public MemoryController(MemoryService memoryService) {
+        this.memoryService = memoryService;
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public MemoryResponse create(
+            @CurrentUser UserPrincipal principal,
+            @Valid @RequestBody CreateMemoryRequest request) {
+        return memoryService.create(principal.userId(), request);
+    }
+
+    @GetMapping
+    public List<MemoryResponse> search(
+            @CurrentUser UserPrincipal principal,
+            @RequestParam(required = false) MemoryScope scope,
+            @RequestParam(required = false) String projectId,
+            @RequestParam(required = false) String sessionId,
+            @RequestParam(required = false) MemoryCategory category,
+            @RequestParam(required = false) String query) {
+        return memoryService.search(principal.userId(), scope, projectId, sessionId, category, query);
+    }
+
+    @GetMapping("/{memoryId}")
+    public MemoryResponse get(
+            @CurrentUser UserPrincipal principal,
+            @PathVariable String memoryId) {
+        return memoryService.get(principal.userId(), memoryId);
+    }
+
+    @PatchMapping("/{memoryId}")
+    public MemoryResponse update(
+            @CurrentUser UserPrincipal principal,
+            @PathVariable String memoryId,
+            @Valid @RequestBody UpdateMemoryRequest request) {
+        return memoryService.update(principal.userId(), memoryId, request);
+    }
+
+    @DeleteMapping("/{memoryId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deactivate(
+            @CurrentUser UserPrincipal principal,
+            @PathVariable String memoryId) {
+        memoryService.deactivate(principal.userId(), memoryId);
+    }
+}
