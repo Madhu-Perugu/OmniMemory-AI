@@ -27,7 +27,7 @@ The design adds a thin `com.omnimemory.mcp` package inside the existing Spring B
   - `assembleContext(String userId, String projectId, String sessionId, String query, int memoryLimit, int messageLimit, Integer maxChars)` → `ContextResponse` (ranks active, non-expired, non-superseded memories via `KeywordSqlMemoryRetriever`, loads recent conversation messages, enforces `maxChars` budget, returns `ProjectSummary`, `sourceIds`, `scopesIncluded`, `ContextMetadata`, and `formattedContext`)
 - **Authentication & Rate Limiting:**
   - `ApiKeyAuthFilter` (`src/main/java/com/omnimemory/auth/ApiKeyAuthFilter.java`): Validates `X-API-Key` or `Authorization: Bearer <key>` against `ApiKeyRepository.findActiveByKeyHash(hash)` (checking `!isExpired(now)` and `User.active`), updates `lastUsedAt`, and sets `UserPrincipal` on `HttpServletRequest` (`AUTHENTICATED_USER_ATTR`). Protects all `/api/v1/**` paths except `GET /api/v1/health` and `POST /api/v1/users`.
-  - `RateLimitFilter` (`src/main/java/com/omnimemory/auth/RateLimitFilter.java`): Sliding-window rate limiter on `POST /api/v1/users` and `/api/v1/auth/keys/**` (extendable to `/api/v1/mcp`).
+  - `RateLimitFilter` (`src/main/java/com/omnimemory/auth/RateLimitFilter.java`): Sliding-window rate limiter protecting `POST /api/v1/users`, `/api/v1/auth/keys/**`, and `/api/v1/mcp`.
 
 ### Limitations Affecting MCP Integration
 1. **Endpoint Coverage:** `ApiKeyAuthFilter.shouldNotFilter` skips any URI not starting with `/api/v1/`. Mounting MCP at `/api/v1/mcp` ensures it is automatically protected by `ApiKeyAuthFilter` without weakening or bypassing filter rules.
@@ -247,7 +247,7 @@ src/main/java/com/omnimemory/mcp/
 
 ## 11. External Client Integration Examples
 
-*(Unverified until implemented and tested against live clients; secrets shown as placeholders.)*
+*(Not yet verified against live external Claude Desktop or Cursor clients; tested via `MockMvc` in `McpServerIntegrationTest` only. Secrets shown as placeholders.)*
 
 ```json
 {
@@ -286,12 +286,23 @@ src/main/java/com/omnimemory/mcp/
 
 ---
 
-## 14. Final Implementation Sequence
+## 14. Implementation & Verification Status
 
-1. Add `spring-ai-bom:1.1.8` + `spring-ai-starter-mcp-server-webmvc` to `pom.xml` and configure `/api/v1/mcp` (`STREAMABLE`, `SYNC`) in `application.yml` & `application-test.yml`.
-2. Extend `RateLimitFilter` to cover `/api/v1/mcp`.
-3. Implement `McpServerConfig` (`McpTransportContextExtractor<ServerRequest>`) and `OmniMemoryMcpTools` (all 6 tools using `McpTransportContext`—removing any custom `ThreadLocal`).
-4. Add `OmniMemoryMcpToolsTest` and `McpServerIntegrationTest` (including concurrent two-user isolation test) and verify `mvn clean test`.
+### Phase Status & Evidence
+
+| Phase | Scope | Status | Evidence |
+| :--- | :--- | :--- | :--- |
+| **Phase 1** | `spring-ai-bom:1.1.8` + `spring-ai-starter-mcp-server-webmvc`, `/api/v1/mcp` (`STREAMABLE`, `SYNC`), `RateLimitFilter` coverage | **Implemented & Unit/Integration Tested** | `pom.xml`, `application.yml`, `application-test.yml`, `RateLimitFilter.java`, `RateLimitFilterTest.enforcesRateLimitOnMcpEndpoint` |
+| **Phase 2** | `McpServerConfig` (`io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapper`, `McpTransportContextExtractor<ServerRequest>`), `OmniMemoryMcpTools` (6 `@Tool` methods) | **Implemented & Unit/Integration Tested** | `McpServerConfig.java`, `OmniMemoryMcpTools.java`, `OmniMemoryMcpToolsTest` (6/6), `McpServerIntegrationTest` |
+| **Phase 3** | Auth failures (`401`), `initialize`, `tools/list`, `tools/call`, concurrent two-user isolation, `mvn clean test` (48/48) | **Implemented & Integration Tested** | `McpServerIntegrationTest.mcpServerExecutesAllSixToolsEnforcesAuthAndIsolatesConcurrentUsers`, `mvn clean test` (48/48 passing) |
+| **Phase 4** | Local `mcp-stdio` profile | **Not Implemented** | Deferred to avoid SQLite multi-JVM write contention |
+
+### Verification Classification
+- **Implemented:** Streamable HTTP at `/api/v1/mcp`, `io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapper`, `McpTransportContext` principal propagation, all 6 MCP tools (`search_memories`, `save_memory`, `get_context`, `list_memories`, `update_memory`, `delete_memory`), `MemoryService`/`ContextService` reuse, and `/api/v1/mcp` rate limiting.
+- **Unit Tested:** `OmniMemoryMcpToolsTest` (6 tests: missing auth, `save_memory` defaults/validation, `search_memories` limit, `list_memories` pagination, `delete_memory` deactivation) and `RateLimitFilterTest` (3 tests, including `429` on `POST /api/v1/mcp`).
+- **Integration Tested:** `McpServerIntegrationTest` (`401` on missing/invalid/revoked keys, `initialize`, `tools/list`, `tools/call`, cross-user `delete_memory` rejection, and 4-thread concurrent two-user isolation with `hikari.maximum-pool-size=1`).
+- **Runtime Verified (REST Core):** Non-MCP REST endpoints and SQLite persistence were verified against live `mvn spring-boot:run` in `docs/RUNTIME_VERIFICATION_REPORT.md` (42/42 checks).
+- **Not Yet Verified:** Live `mvn spring-boot:run` Streamable HTTP MCP calls from external clients (Claude Desktop, Cursor, or live HTTP MCP client) and `401` on expired keys specifically via `/api/v1/mcp` (expired keys were tested on `/api/v1/users/me`).
 
 ---
 
