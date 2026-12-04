@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -19,15 +20,19 @@ import com.omnimemory.memory.MemoryScope;
 import com.omnimemory.memory.MemoryService;
 import com.omnimemory.memory.dto.CreateMemoryRequest;
 import com.omnimemory.memory.dto.MemoryResponse;
+import io.modelcontextprotocol.common.McpTransportContext;
+import io.modelcontextprotocol.server.McpSyncServerExchange;
 import java.time.Instant;
 import java.util.List;
-import org.junit.jupiter.api.AfterEach;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.mcp.McpToolUtils;
 
 @ExtendWith(MockitoExtension.class)
 class OmniMemoryMcpToolsTest {
@@ -41,24 +46,20 @@ class OmniMemoryMcpToolsTest {
     @InjectMocks
     private OmniMemoryMcpTools tools;
 
-    @AfterEach
-    void tearDown() {
-        McpAuthContext.clear();
-    }
-
     @Test
     void rejectsUnauthenticatedToolCall() {
-        assertThatThrownBy(() -> tools.searchMemories("java", null, null, null, null, 10))
+        ToolContext emptyContext = new ToolContext(Map.of());
+        assertThatThrownBy(() -> tools.searchMemories("java", null, null, null, null, 10, emptyContext))
                 .isInstanceOf(UnauthorizedException.class);
     }
 
     @Test
     void saveMemoryDerivesTitleAndDefaultsCategoryToFact() {
-        McpAuthContext.set(new UserPrincipal("u-1", "alice"));
+        ToolContext ctx = authToolContext("u-1", "alice");
         when(memoryService.create(eq("u-1"), any())).thenReturn(sampleMemory("m-1", "Use Java 25"));
 
         tools.saveMemory("Use Java 25 across all modules", MemoryScope.GLOBAL,
-                null, null, null, null, 4, 0.9, "java", null, null, null);
+                null, null, null, null, 4, 0.9, "java", null, null, null, ctx);
 
         ArgumentCaptor<CreateMemoryRequest> captor = ArgumentCaptor.forClass(CreateMemoryRequest.class);
         verify(memoryService).create(eq("u-1"), captor.capture());
@@ -69,41 +70,49 @@ class OmniMemoryMcpToolsTest {
 
     @Test
     void saveMemoryRejectsInvalidExpiresAtFormat() {
-        McpAuthContext.set(new UserPrincipal("u-1", "alice"));
+        ToolContext ctx = authToolContext("u-1", "alice");
         assertThatThrownBy(() -> tools.saveMemory(
                 "Some content", MemoryScope.GLOBAL, "Title", MemoryCategory.FACT,
-                null, null, 3, 1.0, null, "not-a-timestamp", null, null))
+                null, null, 3, 1.0, null, "not-a-timestamp", null, null, ctx))
                 .isInstanceOf(BadRequestException.class);
     }
 
     @Test
     void searchMemoriesAppliesLimit() {
-        McpAuthContext.set(new UserPrincipal("u-1", "alice"));
+        ToolContext ctx = authToolContext("u-1", "alice");
         when(memoryService.search("u-1", null, null, null, null, "java", true))
                 .thenReturn(List.of(sampleMemory("m-1", "A"), sampleMemory("m-2", "B"), sampleMemory("m-3", "C")));
 
-        SearchMemoriesResult result = tools.searchMemories("java", null, null, null, null, 2);
+        SearchMemoriesResult result = tools.searchMemories("java", null, null, null, null, 2, ctx);
         assertThat(result.totalReturned()).isEqualTo(2);
         assertThat(result.memories()).extracting(MemoryResponse::id).containsExactly("m-1", "m-2");
     }
 
     @Test
     void listMemoriesPaginatesResults() {
-        McpAuthContext.set(new UserPrincipal("u-1", "alice"));
+        ToolContext ctx = authToolContext("u-1", "alice");
         when(memoryService.search("u-1", MemoryScope.GLOBAL, null, null, null, null, true))
                 .thenReturn(List.of(sampleMemory("m-1", "A"), sampleMemory("m-2", "B"), sampleMemory("m-3", "C")));
 
-        ListMemoriesResult result = tools.listMemories(MemoryScope.GLOBAL, null, null, true, 1, 2);
+        ListMemoriesResult result = tools.listMemories(MemoryScope.GLOBAL, null, null, true, 1, 2, ctx);
         assertThat(result.total()).isEqualTo(3);
         assertThat(result.memories()).extracting(MemoryResponse::id).containsExactly("m-3");
     }
 
     @Test
     void deleteMemoryCallsDeactivate() {
-        McpAuthContext.set(new UserPrincipal("u-1", "alice"));
-        DeleteMemoryResult result = tools.deleteMemory("m-1");
+        ToolContext ctx = authToolContext("u-1", "alice");
+        DeleteMemoryResult result = tools.deleteMemory("m-1", ctx);
         verify(memoryService).deactivate("u-1", "m-1");
         assertThat(result.deactivated()).isTrue();
+    }
+
+    private ToolContext authToolContext(String userId, String username) {
+        McpSyncServerExchange exchange = mock(McpSyncServerExchange.class);
+        when(exchange.transportContext()).thenReturn(
+                McpTransportContext.create(Map.of(
+                        McpServerConfig.USER_PRINCIPAL_KEY, new UserPrincipal(userId, username))));
+        return new ToolContext(Map.of(McpToolUtils.TOOL_CONTEXT_MCP_EXCHANGE_KEY, exchange));
     }
 
     private MemoryResponse sampleMemory(String id, String title) {

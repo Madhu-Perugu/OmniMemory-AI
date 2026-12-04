@@ -1,6 +1,8 @@
 package com.omnimemory.mcp;
 
+import com.omnimemory.auth.UserPrincipal;
 import com.omnimemory.common.exception.BadRequestException;
+import com.omnimemory.common.exception.UnauthorizedException;
 import com.omnimemory.memory.ContextService;
 import com.omnimemory.memory.MemoryCategory;
 import com.omnimemory.memory.MemoryScope;
@@ -9,16 +11,19 @@ import com.omnimemory.memory.dto.ContextResponse;
 import com.omnimemory.memory.dto.CreateMemoryRequest;
 import com.omnimemory.memory.dto.MemoryResponse;
 import com.omnimemory.memory.dto.UpdateMemoryRequest;
+import io.modelcontextprotocol.server.McpSyncServerExchange;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.List;
+import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.mcp.McpToolUtils;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.stereotype.Service;
 
 /**
  * MCP tool adapter exposing OmniMemory's {@link MemoryService} and {@link ContextService}
- * to external MCP-compatible AI clients with strict authenticated user isolation.
+ * to external MCP-compatible AI clients using {@link ToolContext} / {@code McpTransportContext}.
  */
 @Service
 public class OmniMemoryMcpTools {
@@ -49,8 +54,9 @@ public class OmniMemoryMcpTools {
             @ToolParam(required = false, description = "Project ID filter") String projectId,
             @ToolParam(required = false, description = "Session ID filter") String sessionId,
             @ToolParam(required = false, description = "Category: PREFERENCE, DECISION, FACT, or TASK") MemoryCategory category,
-            @ToolParam(required = false, description = "Maximum memories to return (1-100, default 20)") Integer limit) {
-        String userId = McpAuthContext.requireUserId();
+            @ToolParam(required = false, description = "Maximum memories to return (1-100, default 20)") Integer limit,
+            ToolContext toolContext) {
+        String userId = requireUserId(toolContext);
         int cappedLimit = limit != null ? Math.min(Math.max(limit, 1), 100) : 20;
         List<MemoryResponse> all = memoryService.search(userId, scope, projectId, sessionId, category, query, true);
         List<MemoryResponse> sliced = all.size() > cappedLimit ? all.subList(0, cappedLimit) : all;
@@ -72,8 +78,9 @@ public class OmniMemoryMcpTools {
             @ToolParam(required = false, description = "Comma-separated tags") String tags,
             @ToolParam(required = false, description = "ISO-8601 expiration timestamp in the future") String expiresAt,
             @ToolParam(required = false, description = "Source conversation ID") String sourceConversationId,
-            @ToolParam(required = false, description = "Source message ID") String sourceMessageId) {
-        String userId = McpAuthContext.requireUserId();
+            @ToolParam(required = false, description = "Source message ID") String sourceMessageId,
+            ToolContext toolContext) {
+        String userId = requireUserId(toolContext);
         if (content == null || content.isBlank()) {
             throw new BadRequestException("content is required");
         }
@@ -110,8 +117,9 @@ public class OmniMemoryMcpTools {
             @ToolParam(required = false, description = "Session ID") String sessionId,
             @ToolParam(required = false, description = "Maximum memories (default 20)") Integer memoryLimit,
             @ToolParam(required = false, description = "Maximum recent messages (default 10)") Integer messageLimit,
-            @ToolParam(required = false, description = "Character budget (default 8000)") Integer maxChars) {
-        String userId = McpAuthContext.requireUserId();
+            @ToolParam(required = false, description = "Character budget (default 8000)") Integer maxChars,
+            ToolContext toolContext) {
+        String userId = requireUserId(toolContext);
         int memLimit = memoryLimit != null ? memoryLimit : 20;
         int msgLimit = messageLimit != null ? messageLimit : 10;
         return contextService.assembleContext(userId, projectId, sessionId, query, memLimit, msgLimit, maxChars);
@@ -126,8 +134,9 @@ public class OmniMemoryMcpTools {
             @ToolParam(required = false, description = "Session ID filter") String sessionId,
             @ToolParam(required = false, description = "Filter by active status (default true)") Boolean active,
             @ToolParam(required = false, description = "Zero-based page index (default 0)") Integer page,
-            @ToolParam(required = false, description = "Page size (1-100, default 20)") Integer size) {
-        String userId = McpAuthContext.requireUserId();
+            @ToolParam(required = false, description = "Page size (1-100, default 20)") Integer size,
+            ToolContext toolContext) {
+        String userId = requireUserId(toolContext);
         int safePage = page != null ? Math.max(page, 0) : 0;
         int safeSize = size != null ? Math.min(Math.max(size, 1), 100) : 20;
         List<MemoryResponse> all = memoryService.search(userId, scope, projectId, sessionId, null, null, active);
@@ -148,8 +157,9 @@ public class OmniMemoryMcpTools {
             @ToolParam(required = false, description = "Updated importance (1-5)") Integer importance,
             @ToolParam(required = false, description = "Updated confidence (0.0-1.0)") Double confidence,
             @ToolParam(required = false, description = "Updated ISO-8601 expiration timestamp") String expiresAt,
-            @ToolParam(required = false, description = "Updated active flag") Boolean active) {
-        String userId = McpAuthContext.requireUserId();
+            @ToolParam(required = false, description = "Updated active flag") Boolean active,
+            ToolContext toolContext) {
+        String userId = requireUserId(toolContext);
         if (memoryId == null || memoryId.isBlank()) {
             throw new BadRequestException("memoryId is required");
         }
@@ -169,13 +179,24 @@ public class OmniMemoryMcpTools {
             name = "delete_memory",
             description = "Soft-deactivate an existing user-owned memory (preserves history).")
     public DeleteMemoryResult deleteMemory(
-            @ToolParam(description = "ID of the memory to deactivate") String memoryId) {
-        String userId = McpAuthContext.requireUserId();
+            @ToolParam(description = "ID of the memory to deactivate") String memoryId,
+            ToolContext toolContext) {
+        String userId = requireUserId(toolContext);
         if (memoryId == null || memoryId.isBlank()) {
             throw new BadRequestException("memoryId is required");
         }
         memoryService.deactivate(userId, memoryId);
         return new DeleteMemoryResult(memoryId, true);
+    }
+
+    private String requireUserId(ToolContext toolContext) {
+        return McpToolUtils.getMcpExchange(toolContext)
+                .map(McpSyncServerExchange::transportContext)
+                .map(ctx -> ctx.get(McpServerConfig.USER_PRINCIPAL_KEY))
+                .filter(UserPrincipal.class::isInstance)
+                .map(UserPrincipal.class::cast)
+                .map(UserPrincipal::userId)
+                .orElseThrow(() -> new UnauthorizedException("Authentication required"));
     }
 
     private String deriveTitle(String content) {

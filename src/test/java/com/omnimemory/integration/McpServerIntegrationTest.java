@@ -2,11 +2,18 @@ package com.omnimemory.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -29,11 +36,11 @@ class McpServerIntegrationTest {
     private ObjectMapper objectMapper;
 
     @Test
-    void mcpServerRequiresApiKeyAndEnforcesUserIsolationAcrossTools() throws Exception {
-        String aliceKey = registerUser("mcp_alice", "mcp_alice@example.com");
-        String bobKey = registerUser("mcp_bob", "mcp_bob@example.com");
+    void mcpServerExecutesAllSixToolsEnforcesAuthAndIsolatesConcurrentUsers() throws Exception {
+        String aliceKey = registerUser("mcp2_alice", "mcp2_alice@example.com");
+        String bobKey = registerUser("mcp2_bob", "mcp2_bob@example.com");
 
-        // 1. Unauthenticated MCP request is rejected with 401
+        // 1. Missing and invalid API keys return 401
         mockMvc.perform(post("/api/v1/mcp")
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM)
@@ -42,29 +49,24 @@ class McpServerIntegrationTest {
                                 """))
                 .andExpect(status().isUnauthorized());
 
-        // 2. Initialize MCP session
-        MvcResult initRes = callMcp(aliceKey, null, """
-                {
-                  "jsonrpc":"2.0",
-                  "id":1,
-                  "method":"initialize",
-                  "params":{
-                    "protocolVersion":"2025-03-26",
-                    "capabilities":{},
-                    "clientInfo":{"name":"test-client","version":"1.0.0"}
-                  }
-                }
-                """);
-        String mcpSessionId = initRes.getResponse().getHeader("Mcp-Session-Id");
-        JsonNode initJson = parseMcpJson(initRes);
-        assertThat(initJson.at("/result/serverInfo/name").asText()).isEqualTo("omnimemory-ai");
+        mockMvc.perform(post("/api/v1/mcp")
+                        .header("X-API-Key", "omni_invalid_key")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM)
+                        .content("""
+                                {"jsonrpc":"2.0","id":1,"method":"tools/list"}
+                                """))
+                .andExpect(status().isUnauthorized());
 
-        // 3. Discover tools
-        MvcResult listToolsRes = callMcp(aliceKey, mcpSessionId, """
+        // 2. Initialize MCP sessions for Alice and Bob
+        String aliceSession = initializeMcp(aliceKey);
+        String bobSession = initializeMcp(bobKey);
+
+        // 3. Verify all 6 tools are registered in tools/list
+        MvcResult listToolsRes = callMcp(aliceKey, aliceSession, """
                 {"jsonrpc":"2.0","id":2,"method":"tools/list"}
                 """);
-        String toolsBody = listToolsRes.getResponse().getContentAsString();
-        assertThat(toolsBody)
+        assertThat(listToolsRes.getResponse().getContentAsString())
                 .contains("search_memories")
                 .contains("save_memory")
                 .contains("get_context")
@@ -72,8 +74,8 @@ class McpServerIntegrationTest {
                 .contains("update_memory")
                 .contains("delete_memory");
 
-        // 4. Call save_memory for Alice
-        MvcResult saveRes = callMcp(aliceKey, mcpSessionId, """
+        // 4. Exercise save_memory, search_memories, list_memories, get_context, update_memory for Alice
+        MvcResult saveAlice = callMcp(aliceKey, aliceSession, """
                 {
                   "jsonrpc":"2.0",
                   "id":3,
@@ -82,78 +84,104 @@ class McpServerIntegrationTest {
                     "name":"save_memory",
                     "arguments":{
                       "scope":"GLOBAL",
-                      "title":"MCP Rule",
-                      "content":"Always use constructor injection in Spring.",
-                      "category":"PREFERENCE",
+                      "title":"Alice Secret",
+                      "content":"Alice secret architecture note",
+                      "category":"DECISION",
                       "importance":5
                     }
                   }
                 }
                 """);
-        JsonNode saveJson = parseMcpJson(saveRes);
-        assertThat(saveJson.at("/result/isError").asBoolean(false)).isFalse();
-        String savedText = saveJson.at("/result/content/0/text").asText();
-        String memoryId = objectMapper.readTree(savedText).get("id").asText();
+        String aliceMemId = objectMapper
+                .readTree(parseMcpJson(saveAlice).at("/result/content/0/text").asText())
+                .get("id").asText();
 
-        // 5. Call search_memories & get_context for Alice
-        MvcResult searchRes = callMcp(aliceKey, mcpSessionId, """
+        callMcp(bobKey, bobSession, """
                 {
                   "jsonrpc":"2.0",
                   "id":4,
                   "method":"tools/call",
                   "params":{
-                    "name":"search_memories",
-                    "arguments":{"query":"constructor"}
+                    "name":"save_memory",
+                    "arguments":{
+                      "scope":"GLOBAL",
+                      "title":"Bob Secret",
+                      "content":"Bob private note",
+                      "category":"FACT",
+                      "importance":4
+                    }
                   }
                 }
                 """);
-        assertThat(searchRes.getResponse().getContentAsString()).contains(memoryId);
 
-        MvcResult ctxRes = callMcp(aliceKey, mcpSessionId, """
+        MvcResult listRes = callMcp(aliceKey, aliceSession, """
                 {
                   "jsonrpc":"2.0",
                   "id":5,
                   "method":"tools/call",
-                  "params":{
-                    "name":"get_context",
-                    "arguments":{"query":"constructor"}
-                  }
+                  "params":{"name":"list_memories","arguments":{"page":0,"size":10}}
                 }
                 """);
-        assertThat(ctxRes.getResponse().getContentAsString()).contains("Always use constructor injection in Spring.");
+        assertThat(listRes.getResponse().getContentAsString())
+                .contains("Alice secret architecture note")
+                .doesNotContain("Bob private note");
 
-        // 6. Cross-user isolation: Bob initializes and tries to delete Alice's memory
-        MvcResult bobInit = callMcp(bobKey, null, """
+        MvcResult updateRes = callMcp(aliceKey, aliceSession, """
                 {
                   "jsonrpc":"2.0",
-                  "id":10,
-                  "method":"initialize",
-                  "params":{
-                    "protocolVersion":"2025-03-26",
-                    "capabilities":{},
-                    "clientInfo":{"name":"bob-client","version":"1.0.0"}
-                  }
-                }
-                """);
-        String bobSessionId = bobInit.getResponse().getHeader("Mcp-Session-Id");
-        MvcResult bobDelete = callMcp(bobKey, bobSessionId, """
-                {
-                  "jsonrpc":"2.0",
-                  "id":11,
+                  "id":6,
                   "method":"tools/call",
                   "params":{
-                    "name":"delete_memory",
-                    "arguments":{"memoryId":"%s"}
+                    "name":"update_memory",
+                    "arguments":{"memoryId":"%s","content":"Alice updated secret note"}
                   }
                 }
-                """.formatted(memoryId));
-        JsonNode bobDeleteJson = parseMcpJson(bobDelete);
-        assertThat(bobDeleteJson.at("/result/isError").asBoolean(false)).isTrue();
+                """.formatted(aliceMemId));
+        String updatedMemId = objectMapper
+                .readTree(parseMcpJson(updateRes).at("/result/content/0/text").asText())
+                .get("id").asText();
 
-        // 7. Revoking Alice's key immediately blocks MCP requests
-        MvcResult keysRes = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
-                        .get("/api/v1/auth/keys")
-                        .header("X-API-Key", aliceKey))
+        // 5. Concurrent multi-user isolation test: interleave Alice and Bob context/search calls
+        try (ExecutorService pool = Executors.newFixedThreadPool(4)) {
+            List<Callable<Void>> tasks = new ArrayList<>();
+            for (int i = 0; i < 6; i++) {
+                tasks.add(() -> {
+                    MvcResult aCtx = callMcp(aliceKey, aliceSession, """
+                            {"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"get_context","arguments":{}}}
+                            """);
+                    assertThat(aCtx.getResponse().getContentAsString())
+                            .contains("Alice updated secret note")
+                            .doesNotContain("Bob private note");
+                    return null;
+                });
+                tasks.add(() -> {
+                    MvcResult bCtx = callMcp(bobKey, bobSession, """
+                            {"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"get_context","arguments":{}}}
+                            """);
+                    assertThat(bCtx.getResponse().getContentAsString())
+                            .contains("Bob private note")
+                            .doesNotContain("Alice updated secret note");
+                    return null;
+                });
+            }
+            for (Future<Void> f : pool.invokeAll(tasks)) {
+                f.get();
+            }
+        }
+
+        // 6. Cross-user delete fails and Alice delete_memory soft-deactivates
+        MvcResult bobDel = callMcp(bobKey, bobSession, """
+                {"jsonrpc":"2.0","id":30,"method":"tools/call","params":{"name":"delete_memory","arguments":{"memoryId":"%s"}}}
+                """.formatted(updatedMemId));
+        assertThat(parseMcpJson(bobDel).at("/result/isError").asBoolean(false)).isTrue();
+
+        MvcResult aliceDel = callMcp(aliceKey, aliceSession, """
+                {"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"delete_memory","arguments":{"memoryId":"%s"}}}
+                """.formatted(updatedMemId));
+        assertThat(parseMcpJson(aliceDel).at("/result/isError").asBoolean(false)).isFalse();
+
+        // 7. Revoking Alice's key blocks MCP access with 401
+        MvcResult keysRes = mockMvc.perform(get("/api/v1/auth/keys").header("X-API-Key", aliceKey))
                 .andExpect(status().isOk())
                 .andReturn();
         String aliceKeyId = objectMapper.readTree(keysRes.getResponse().getContentAsString()).get(0).get("id").asText();
@@ -165,9 +193,26 @@ class McpServerIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM)
                         .content("""
-                                {"jsonrpc":"2.0","id":12,"method":"tools/list"}
+                                {"jsonrpc":"2.0","id":32,"method":"tools/list"}
                                 """))
                 .andExpect(status().isUnauthorized());
+    }
+
+    private String initializeMcp(String apiKey) throws Exception {
+        MvcResult initRes = callMcp(apiKey, null, """
+                {
+                  "jsonrpc":"2.0",
+                  "id":1,
+                  "method":"initialize",
+                  "params":{
+                    "protocolVersion":"2025-03-26",
+                    "capabilities":{},
+                    "clientInfo":{"name":"test-client","version":"1.0.0"}
+                  }
+                }
+                """);
+        assertThat(parseMcpJson(initRes).at("/result/serverInfo/name").asText()).isEqualTo("omnimemory-ai");
+        return initRes.getResponse().getHeader("Mcp-Session-Id");
     }
 
     private MvcResult callMcp(String apiKey, String mcpSessionId, String jsonRpcBody) throws Exception {

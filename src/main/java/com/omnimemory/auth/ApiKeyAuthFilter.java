@@ -1,7 +1,6 @@
 package com.omnimemory.auth;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.omnimemory.mcp.McpAuthContext;
 import com.omnimemory.user.User;
 import com.omnimemory.user.UserRepository;
 import jakarta.servlet.FilterChain;
@@ -112,12 +111,7 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
             FilterChain filterChain) throws ServletException, IOException {
         UserPrincipal principal = new UserPrincipal(authenticated.getId(), authenticated.getUsername());
         request.setAttribute(AUTHENTICATED_USER_ATTR, principal);
-        McpAuthContext.set(principal);
-        try {
-            filterChain.doFilter(request, response);
-        } finally {
-            McpAuthContext.clear();
-        }
+        filterChain.doFilter(request, response);
     }
 
     private Optional<String> extractApiKey(HttpServletRequest request) {

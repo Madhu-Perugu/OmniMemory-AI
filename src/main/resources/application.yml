@@ -5,6 +5,7 @@ spring:
     url: jdbc:sqlite:omnimemory.db
     driver-class-name: org.sqlite.JDBC
     hikari:
+      maximum-pool-size: 1
       connection-init-sql: PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;
   jpa:
     database-platform: org.hibernate.community.dialect.SQLiteDialect
@@ -16,6 +17,7 @@ spring:
       server:
         name: omnimemory-ai
         version: 0.1.0
+        type: SYNC
         protocol: STREAMABLE
         streamable-http:
           mcp-endpoint: /api/v1/mcp
