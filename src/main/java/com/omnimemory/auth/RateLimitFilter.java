@@ -27,6 +27,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class RateLimitFilter extends OncePerRequestFilter {
 
     private static final long WINDOW_MILLIS = 60_000L;
+    private static final int MAX_TRACKED_BUCKETS = 10_000;
 
     private final ObjectMapper objectMapper;
     private final boolean enabled;
@@ -78,6 +79,18 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
 
     boolean tryAcquire(String bucketKey, long nowMillis) {
+        if (requestWindows.size() > MAX_TRACKED_BUCKETS) {
+            long cutoff = nowMillis - WINDOW_MILLIS;
+            requestWindows.entrySet().removeIf(entry -> {
+                Deque<Long> q = entry.getValue();
+                synchronized (q) {
+                    while (!q.isEmpty() && q.peekFirst() <= cutoff) {
+                        q.pollFirst();
+                    }
+                    return q.isEmpty();
+                }
+            });
+        }
         Deque<Long> timestamps = requestWindows.computeIfAbsent(bucketKey, k -> new ConcurrentLinkedDeque<>());
         synchronized (timestamps) {
             long cutoff = nowMillis - WINDOW_MILLIS;

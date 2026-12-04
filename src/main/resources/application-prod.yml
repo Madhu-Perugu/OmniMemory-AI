@@ -1,0 +1,31 @@
+spring:
+  datasource:
+    url: jdbc:sqlite:${OMNIMEMORY_DB_PATH:/data/omnimemory.db}
+  jpa:
+    hibernate:
+      ddl-auto: update
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+  error:
+    include-stacktrace: never
+    include-message: never
+
+springdoc:
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:false}
+  api-docs:
+    enabled: ${OPENAPI_ENABLED:false}
+
+omnimemory:
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    requests-per-minute: ${RATE_LIMIT_RPM:60}
+  context:
+    max-chars: ${CONTEXT_MAX_CHARS:8000}
+
+logging:
+  level:
+    root: INFO
+    com.omnimemory: INFO

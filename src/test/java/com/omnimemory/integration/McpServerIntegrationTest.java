@@ -169,7 +169,34 @@ class McpServerIntegrationTest {
             }
         }
 
-        // 6. Cross-user delete fails and Alice delete_memory soft-deactivates
+        // 6. Invalid arguments and missing record return MCP tool errors (isError=true)
+        MvcResult invalidArgs = callMcp(aliceKey, aliceSession, """
+                {
+                  "jsonrpc":"2.0",
+                  "id":25,
+                  "method":"tools/call",
+                  "params":{
+                    "name":"save_memory",
+                    "arguments":{"scope":"PROJECT","content":"Missing projectId"}
+                  }
+                }
+                """);
+        assertThat(parseMcpJson(invalidArgs).at("/result/isError").asBoolean(false)).isTrue();
+
+        MvcResult missingMem = callMcp(aliceKey, aliceSession, """
+                {
+                  "jsonrpc":"2.0",
+                  "id":26,
+                  "method":"tools/call",
+                  "params":{
+                    "name":"update_memory",
+                    "arguments":{"memoryId":"non-existent-id","content":"Updated"}
+                  }
+                }
+                """);
+        assertThat(parseMcpJson(missingMem).at("/result/isError").asBoolean(false)).isTrue();
+
+        // 7. Cross-user delete fails and Alice delete_memory soft-deactivates
         MvcResult bobDel = callMcp(bobKey, bobSession, """
                 {"jsonrpc":"2.0","id":30,"method":"tools/call","params":{"name":"delete_memory","arguments":{"memoryId":"%s"}}}
                 """.formatted(updatedMemId));
