@@ -1,7 +1,7 @@
 # OmniMemory AI — Final Release Completion Report (`v1.0.0`)
 
 **Repository:** `https://github.com/Madhu-Perugu/OmniMemory-AI.git`
-**Base Commit:** `bd69d9c`
+**Audited Commit / Tag:** `44e5d67` / `v1.0.0`
 **Stack:** Java `25.0.4.1`, Maven `3.9.9`, Spring Boot `3.5.7`, Spring AI `1.1.8`, MCP SDK `0.18.3`, Hibernate `6.6.33.Final`, SQLite JDBC `3.49.1.0`
 
 ---
@@ -64,17 +64,18 @@
 
 ---
 
-## E. Security Results
+## E. Security Audit & Findings
 
-- **Findings & Fixes Applied:**
-  - `GlobalExceptionHandler` hardened with `HttpMessageNotReadableException` (`400`), `MethodArgumentTypeMismatchException` (`400`), `NoResourceFoundException` (`404`), and safe `Exception` (`500`) fallback.
-  - `RateLimitFilter` hardened with `MAX_TRACKED_BUCKETS = 10_000` stale-bucket eviction.
-  - `application.yml` suppresses error stack traces and messages; `application-prod.yml` disables Swagger/OpenAPI by default.
-  - `.gitignore` updated to exclude `.env`, `.env.*`, and `.cursor/mcp.json`.
-- **Remaining Limitations:**
-  - In-memory `RateLimitFilter` state is per-JVM instance (suitable for single-node SQLite deployment).
-  - `list_memories` slices in memory after loading active user memories (safe `long` offset arithmetic prevents overflow; `Pageable` DB pagination recommended for future scale).
-  - TLS termination is expected at a reverse proxy in production (`docs/DEPLOYMENT.md`).
+- **Critical Findings:** None.
+- **High Findings:** None.
+- **Medium Findings (Known / Documented Limitations):**
+  1. `POST /api/v1/users` is open for self-service registration (rate-limited at `60/min` by `RateLimitFilter`); private deployments should add an admin/bootstrap gate or network restriction.
+  2. `RateLimitFilter` stores sliding-window counters in JVM memory per `RemoteAddr`+URI; horizontal multi-node scaling would require a shared store and trusted-proxy configuration.
+- **Low Findings (Known / Documented Limitations):**
+  1. `list_memories` slices in memory after loading active user memories (protected against integer overflow via `long` offset arithmetic; `Pageable` DB pagination is recommended for high-volume users).
+  2. Production TLS termination must be provided by a reverse proxy (`docs/DEPLOYMENT.md`).
+- **Verified Controls:**
+  - SHA-256 API-key hashing (`ApiKeyHasher`), key rotation & revocation (`401` on old/revoked keys), `McpTransportContext` user isolation, parameterized JPA queries, Jakarta Bean Validation, `GlobalExceptionHandler` (`ProblemDetail`, no stack traces), live `MCP_RATE_LIMIT_CODES=200,200,200,429,429` under `--RATE_LIMIT_RPM=4`, and `.gitignore` exclusion of `.env` / `.cursor/mcp.json` / `*.db`.
 
 ---
 
