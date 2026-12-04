@@ -88,9 +88,49 @@ class MemoryServiceTest {
         when(memoryRepository.findAllByUserIdAndActiveTrueOrderByImportanceDescUpdatedAtDesc("u-1"))
                 .thenReturn(List.of(m1, m2));
 
-        List<MemoryResponse> results = memoryService.search("u-1", null, null, null, null, "sqlite");
+        List<MemoryResponse> results = memoryService.search("u-1", null, null, null, null, "sqlite", null);
         assertThat(results).hasSize(1);
         assertThat(results.getFirst().title()).isEqualTo("Database");
+    }
+
+    @Test
+    void filtersInactiveMemoriesWhenActiveIsFalse() {
+        User alice = new User("alice", "alice@example.com", "hash");
+        Memory activeMem = new Memory(alice, null, null, null, MemoryScope.GLOBAL,
+                MemoryCategory.FACT, "Active", "Still active", null, 3);
+        Memory inactiveMem = new Memory(alice, null, null, null, MemoryScope.GLOBAL,
+                MemoryCategory.FACT, "Archived", "Old fact", null, 2);
+        inactiveMem.setActive(false);
+
+        when(memoryRepository.findAllByUserIdOrderByImportanceDescUpdatedAtDesc("u-1"))
+                .thenReturn(List.of(activeMem, inactiveMem));
+
+        List<MemoryResponse> results = memoryService.search("u-1", null, null, null, null, null, false);
+        assertThat(results).hasSize(1);
+        assertThat(results.getFirst().title()).isEqualTo("Archived");
+    }
+
+    @Test
+    void filtersByBothProjectIdAndSessionIdWhenBothProvided() {
+        User alice = new User("alice", "alice@example.com", "hash");
+        Project p1 = new Project(alice, "P1", null);
+        ReflectionTestUtils.setField(p1, "id", "p-1");
+        Project p2 = new Project(alice, "P2", null);
+        ReflectionTestUtils.setField(p2, "id", "p-2");
+        Session s1 = new Session(alice, p1, "CLAUDE");
+        ReflectionTestUtils.setField(s1, "id", "s-1");
+
+        Memory match = new Memory(alice, p1, s1, null, MemoryScope.SESSION,
+                MemoryCategory.TASK, "Match", "Matches p-1 and s-1", null, 3);
+        Memory wrongProject = new Memory(alice, p2, s1, null, MemoryScope.SESSION,
+                MemoryCategory.TASK, "Other", "Different project", null, 3);
+
+        when(memoryRepository.findAllByUserIdAndSessionIdAndActiveTrueOrderByImportanceDescUpdatedAtDesc("u-1", "s-1"))
+                .thenReturn(List.of(match, wrongProject));
+
+        List<MemoryResponse> results = memoryService.search("u-1", null, "p-1", "s-1", null, null, true);
+        assertThat(results).hasSize(1);
+        assertThat(results.getFirst().title()).isEqualTo("Match");
     }
 
     @Test

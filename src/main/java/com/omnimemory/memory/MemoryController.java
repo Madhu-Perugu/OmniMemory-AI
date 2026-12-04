@@ -47,8 +47,9 @@ public class MemoryController {
             @RequestParam(required = false) String projectId,
             @RequestParam(required = false) String sessionId,
             @RequestParam(required = false) MemoryCategory category,
-            @RequestParam(required = false) String query) {
-        return memoryService.search(principal.userId(), scope, projectId, sessionId, category, query);
+            @RequestParam(required = false) String query,
+            @RequestParam(required = false) Boolean active) {
+        return memoryService.search(principal.userId(), scope, projectId, sessionId, category, query, active);
     }
 
     @GetMapping("/{memoryId}")

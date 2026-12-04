@@ -80,9 +80,13 @@ public class MemoryService {
             String projectId,
             String sessionId,
             MemoryCategory category,
-            String query) {
+            String query,
+            Boolean active) {
+        boolean targetActive = active == null || active;
         List<Memory> candidates;
-        if (hasText(sessionId)) {
+        if (!targetActive) {
+            candidates = memoryRepository.findAllByUserIdOrderByImportanceDescUpdatedAtDesc(userId);
+        } else if (hasText(sessionId)) {
             candidates = memoryRepository
                     .findAllByUserIdAndSessionIdAndActiveTrueOrderByImportanceDescUpdatedAtDesc(userId, sessionId);
         } else if (hasText(projectId)) {
@@ -98,7 +102,10 @@ public class MemoryService {
 
         String normalizedQuery = hasText(query) ? query.trim().toLowerCase(Locale.ROOT) : null;
         return candidates.stream()
+                .filter(m -> m.isActive() == targetActive)
                 .filter(m -> scope == null || m.getScope() == scope)
+                .filter(m -> !hasText(projectId) || (m.getProject() != null && projectId.equals(m.getProject().getId())))
+                .filter(m -> !hasText(sessionId) || (m.getSession() != null && sessionId.equals(m.getSession().getId())))
                 .filter(m -> category == null || m.getCategory() == category)
                 .filter(m -> normalizedQuery == null || matchesQuery(m, normalizedQuery))
                 .map(MemoryResponse::from)

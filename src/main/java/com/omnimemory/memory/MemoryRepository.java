@@ -8,6 +8,8 @@ public interface MemoryRepository extends JpaRepository<Memory, String> {
 
     Optional<Memory> findByIdAndUserId(String id, String userId);
 
+    List<Memory> findAllByUserIdOrderByImportanceDescUpdatedAtDesc(String userId);
+
     List<Memory> findAllByUserIdAndActiveTrueOrderByImportanceDescUpdatedAtDesc(String userId);
 
     List<Memory> findAllByUserIdAndScopeAndActiveTrueOrderByImportanceDescUpdatedAtDesc(
