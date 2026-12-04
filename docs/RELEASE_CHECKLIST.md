@@ -1,52 +1,36 @@
-# OmniMemory AI — Release Checklist
-
-This checklist tracks pre-release verification for `omnimemory-ai` (`0.1.0-SNAPSHOT`).
+# OmniMemory AI — `v1.0.0` Release Checklist
 
 ## 1. Build & Automated Tests
 
-- [x] `mvn clean package` passes cleanly on Java 25 (`25.0.4.1`) and Maven `3.9.9`
-- [x] Full test suite passes: `Tests run: 55, Failures: 0, Errors: 0, Skipped: 0`
-- [x] Packaged fat JAR builds cleanly: `target/omnimemory-ai-0.1.0-SNAPSHOT.jar`
+- [x] `mvn clean test` passes on Java `25.0.4.1` and Maven `3.9.9` (`55` tests, `0` failures, `0` errors, `0` skipped)
+- [x] `mvn package` builds `target/omnimemory-ai-0.1.0-SNAPSHOT.jar`
 
-## 2. Live Packaged-JAR `prod` Profile Verification
+## 2. Packaged JAR `prod`-Profile End-to-End Verification
 
-Executed against `java -jar target/omnimemory-ai-0.1.0-SNAPSHOT.jar --spring.profiles.active=prod --OMNIMEMORY_DB_PATH=target/pkg-verify.db --PORT=18085`:
+Executed against `target/omnimemory-ai-0.1.0-SNAPSHOT.jar --spring.profiles.active=prod --OMNIMEMORY_DB_PATH=target/e2e-v1.db --PORT=18086`:
 
-- [x] `GET /api/v1/health` returns `200`
-- [x] `GET /swagger-ui/index.html` returns `404` when Swagger UI is disabled in `prod`
-- [x] Malformed JSON to `POST /api/v1/memories` returns `400` without leaking stack traces
-- [x] `POST /api/v1/users` registers a user and issues an API key
-- [x] `POST /api/v1/projects` creates a project (`201`)
-- [x] `POST /api/v1/memories` stores a project-scoped memory (`201`)
-- [x] `GET /api/v1/context` returns `200` with assembled context
-- [x] `POST /api/v1/mcp` `initialize` returns `200` with `Mcp-Session-Id`
-- [x] `POST /api/v1/mcp` `tools/list` returns `200` with all 6 tools (`save_memory`, `search_memories`, `get_context`, `list_memories`, `update_memory`, `delete_memory`)
+- [x] `GET /api/v1/health` → `200`
+- [x] `GET /swagger-ui/index.html` → `404` & `GET /v3/api-docs` → `404`
+- [x] Unauthenticated REST/MCP & invalid `X-API-Key` → `401`
+- [x] User A & User B registration (`POST /api/v1/users`)
+- [x] Project (`POST /api/v1/projects`) & Session (`POST /api/v1/sessions`) creation
+- [x] MCP `initialize` (`200`) + `tools/list` (`200`, 6 tools)
+- [x] MCP `save_memory` (`GLOBAL`, `PROJECT`, `SESSION`) + `get_context` (`SESSION>PROJECT>GLOBAL`)
+- [x] MCP `update_memory`, `delete_memory`, `list_memories`, `search_memories`
+- [x] Cross-user isolation (`USER_B_SEARCH_COUNT=0`, `USER_B_TAMPER_ERROR=True`)
+- [x] Server stop & restart on same `target/e2e-v1.db` → `PERSISTED_AFTER_RESTART=True`
+- [x] Logs verified clean (`LOG_KEY_LEAK=False`, `LOG_STACKTRACE=False`)
 
-## 3. Security & Configuration Hygiene
+## 3. Repository & Documentation Hygiene
 
-- [x] No hardcoded API keys or credentials in `src/` or `docs/`
-- [x] `ApiKeyAuthFilter` protects `/api/v1/**` (except `GET /api/v1/health` and `POST /api/v1/users`)
-- [x] `RateLimitFilter` enforces per-user RPM limits and evicts stale buckets (`MAX_TRACKED_BUCKETS = 10_000`)
-- [x] `GlobalExceptionHandler` handles malformed JSON (`400`), type mismatches (`400`), missing static/disabled resources (`404`), and unexpected errors (`500`) without exposing stack traces
-- [x] `server.error.include-stacktrace: never` and `server.error.include-message: never` set in `application.yml`
-- [x] `application-prod.yml` disables Swagger UI and OpenAPI docs by default and enables graceful shutdown
+- [x] `.gitignore` excludes `target/`, `*.db`, `*.log`, `.env`, `.env.*`, `.cursor/mcp.json`
+- [x] `README.md`, `docs/API_REFERENCE.md`, `docs/SECURITY.md`, `docs/DATABASE.md`, `docs/DEPLOYMENT.md`, `docs/OPERATIONS.md`
+- [x] `docs/integrations/CLAUDE.md`, `docs/integrations/CURSOR.md`, `docs/integrations/MCP_CLIENT_COMPATIBILITY.md`
+- [x] `docs/RELEASE_NOTES_v1.0.0.md` and `docs/PROJECT_COMPLETION_REPORT.md`
 
-## 4. Documentation & Deployment Artifacts
+## 4. Pending Manual Verification (Not Installed in Build Environment)
 
-- [x] `README.md` updated with architecture, quickstart, REST & MCP overview, and doc links
-- [x] `docs/PROJECT_AUDIT.md`
-- [x] `docs/API_REFERENCE.md`
-- [x] `docs/SECURITY.md`
-- [x] `docs/DATABASE.md`
-- [x] `docs/DEPLOYMENT.md`
-- [x] `docs/OPERATIONS.md`
-- [x] `docs/integrations/CLAUDE.md`
-- [x] `docs/integrations/CURSOR.md`
-- [x] `docs/integrations/MCP_CLIENT_COMPATIBILITY.md`
-- [x] `Dockerfile` (multi-stage Temurin 25 build, non-root `omnimemory` user, `/data` volume)
-
-## 5. Pending External Client Verification
-
-- [ ] Live end-to-end GUI smoke test in **Claude Desktop** (not installed in build environment)
-- [ ] Live end-to-end GUI smoke test in **Cursor** (not installed in build environment)
-- [ ] Container runtime smoke test with Docker daemon (`docker build` / `docker run`) if deploying via Docker
+- [ ] Live GUI smoke test in **Claude Desktop** (see [docs/integrations/CLAUDE.md](integrations/CLAUDE.md))
+- [ ] Live GUI smoke test in **Cursor** (see [docs/integrations/CURSOR.md](integrations/CURSOR.md))
+- [ ] Docker image build/run verification (`Dockerfile`)
+- [ ] Commit final release docs, push to `origin/main`, and create `v1.0.0` tag

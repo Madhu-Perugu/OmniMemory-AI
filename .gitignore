@@ -40,3 +40,8 @@ out/
 # OS
 .DS_Store
 Thumbs.db
+
+# Secrets and local MCP client configs
+.env
+.env.*
+.cursor/mcp.json

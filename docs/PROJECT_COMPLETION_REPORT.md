@@ -1,59 +1,111 @@
-# OmniMemory AI — Project Completion Report
+# OmniMemory AI — Final Release Completion Report (`v1.0.0`)
 
 **Repository:** `https://github.com/Madhu-Perugu/OmniMemory-AI.git`  
-**Stack:** Java 25 (`25.0.4.1`), Spring Boot `3.5.7`, Spring AI `1.1.8`, MCP SDK `0.18.3`, Hibernate `6.6.33.Final`, SQLite JDBC `3.49.1.0`, Maven `3.9.9`  
-**Base Commit:** `94fcac4`
+**Base Commit:** `a503fbd`  
+**Stack:** Java `25.0.4.1`, Maven `3.9.9`, Spring Boot `3.5.7`, Spring AI `1.1.8`, MCP SDK `0.18.3`, Hibernate `6.6.33.Final`, SQLite JDBC `3.49.1.0`
 
 ---
 
-## 1. Executive Summary
+## A. Overall Result
 
-OmniMemory AI has been audited, hardened, tested, documented, and packaged for release as a modular monolith providing persistent user-isolated memory and context retrieval over both REST (`/api/v1/**`) and MCP Streamable HTTP (`/api/v1/mcp`).
-
-All 55 automated unit and integration tests pass (`mvn clean package` -> `Tests run: 55, Failures: 0, Errors: 0, Skipped: 0`), and the packaged JAR (`target/omnimemory-ai-0.1.0-SNAPSHOT.jar`) was verified live under the `prod` profile against an isolated SQLite database.
-
-> **Honest Verification Boundary:** Neither Claude Desktop nor Cursor is installed in this build environment. Live GUI client connections from Claude Desktop and Cursor remain **untested** and are explicitly documented as pending in the client integration guides and release checklist.
+- **Project Status:** Core backend, REST APIs, MCP Streamable HTTP server, security hardening, production profile, packaged JAR, and documentation are complete and verified.
+- **Release Readiness:** **READY WITH DOCUMENTED LIMITATIONS** (external GUI clients Claude Desktop / Cursor and Docker daemon were not installed in this environment and remain unverified live).
+- **Version Recommendation:** `v1.0.0`
 
 ---
 
-## 2. Feature Completion Matrix
+## B. Feature Completion Matrix
 
-| Area | Status | Verification Evidence |
+| Feature | Status | Evidence |
 | :--- | :--- | :--- |
-| User registration & profile (`POST /api/v1/users`, `GET /api/v1/users/me`) | **Implemented & Tested** | `ApiKeyAuthFilter`, `UserController`, automated tests + live JAR `prod` probe |
-| Multi-key management, rotation, revocation (`/api/v1/auth/keys`) | **Implemented & Tested** | `ApiKeyController`, `ApiKeyService`, `ApiKeyHasher` (SHA-256) |
-| API-key auth & rate limiting (`X-API-Key` / `Bearer`, per-user RPM) | **Implemented & Tested** | `ApiKeyAuthFilter`, `RateLimitFilter` (with `MAX_TRACKED_BUCKETS = 10_000` eviction), `RateLimitFilterTest` |
-| Projects, sessions, conversations, messages | **Implemented & Tested** | REST controllers/services + integration tests + live JAR `POST /api/v1/projects` |
-| Memory CRUD & scopes (`GLOBAL`, `PROJECT`, `SESSION`) | **Implemented & Tested** | `MemoryService`, `MemoryController`, `OmniMemoryMcpTools`, live JAR `POST /api/v1/memories` |
-| Context retrieval & ranking (`S > P > G`, expired/superseded/dup filtering) | **Implemented & Tested** | `KeywordSqlMemoryRetrieverTest` (3 tests), `ContextService`, live JAR `GET /api/v1/context` |
-| MCP Streamable HTTP server (`/api/v1/mcp`) | **Implemented & Tested** | `McpServerIntegrationTest` (including invalid-args & missing-record error tests) + live JAR `initialize` & `tools/list` |
-| 6 MCP tools (`save_memory`, `search_memories`, `get_context`, `list_memories`, `update_memory`, `delete_memory`) | **Implemented & Tested** | `OmniMemoryMcpTools` (with `long` offset pagination hardening), `McpServerIntegrationTest`, live JAR `tools/list` |
-| Global exception & error-leakage hardening | **Implemented & Tested** | `GlobalExceptionHandler` (`400` malformed JSON / type mismatch, `404` `NoResourceFoundException`, `500` safe fallback) + live JAR `PROD_SWAGGER=404` & `MALFORMED_JSON=400` |
-| Production profile & containerization | **Implemented & Packaged** | `src/main/resources/application-prod.yml`, `Dockerfile`, verified via `java -jar ... --spring.profiles.active=prod` |
-| Documentation & integration guides | **Completed** | `README.md`, `PROJECT_AUDIT.md`, `API_REFERENCE.md`, `SECURITY.md`, `DATABASE.md`, `DEPLOYMENT.md`, `OPERATIONS.md`, `integrations/{CLAUDE,CURSOR,MCP_CLIENT_COMPATIBILITY}.md`, `RELEASE_CHECKLIST.md` |
-| Live Claude Desktop / Cursor GUI connection | **Not Tested Locally** | Clients not installed in environment; documented in `docs/integrations/CLAUDE.md` and `docs/integrations/CURSOR.md` |
+| User registration & profile (`POST /api/v1/users`, `GET /api/v1/users/me`) | **COMPLETE AND VERIFIED** | `UserController`, `UserControllerTest`, `UserServiceTest`, live `prod` JAR E2E |
+| Multi-key lifecycle (create, list, rotate, revoke, expire) | **COMPLETE AND VERIFIED** | `ApiKeyController`, `ApiKeyService`, `ApiKeyHasherTest`, `ApiKeyAuthFilter` |
+| API-key auth & per-user rate limiting | **COMPLETE AND VERIFIED** | `ApiKeyAuthFilter`, `RateLimitFilter` (`MAX_TRACKED_BUCKETS = 10_000`), `RateLimitFilterTest`, live `401` probes |
+| Projects, sessions, conversations, messages | **COMPLETE AND VERIFIED** | `ProjectServiceTest`, `SessionServiceTest`, `PersistenceLayerTest`, live `prod` JAR E2E |
+| Memory CRUD & scopes (`GLOBAL`, `PROJECT`, `SESSION`) | **COMPLETE AND VERIFIED** | `MemoryService`, `MemoryController`, `OmniMemoryMcpTools`, live `prod` JAR E2E |
+| Ranked context assembly (`SESSION > PROJECT > GLOBAL`) | **COMPLETE AND VERIFIED** | `KeywordSqlMemoryRetrieverTest` (3 tests), live `prod` JAR `MCP_CONTEXT_SCOPES=SESSION>PROJECT>GLOBAL` |
+| MCP Streamable HTTP server (`/api/v1/mcp`) | **COMPLETE AND VERIFIED** | `McpServerIntegrationTest`, live `prod` JAR `initialize` (`200`) & `tools/list` (`200`) |
+| 6 MCP tools (`save_memory`, `search_memories`, `get_context`, `list_memories`, `update_memory`, `delete_memory`) | **COMPLETE AND VERIFIED** | `OmniMemoryMcpTools`, `McpServerIntegrationTest`, live `prod` JAR E2E across all 6 tools |
+| Cross-user isolation & caller-identity protection | **COMPLETE AND VERIFIED** | `McpTransportContext` principal propagation, `USER_B_SEARCH_COUNT=0`, `USER_B_TAMPER_ERROR=True` |
+| SQLite persistence across restart | **COMPLETE AND VERIFIED** | `PERSISTED_AFTER_RESTART=True` on isolated `target/e2e-v1.db` across server stop/start |
+| Production profile & error hardening | **COMPLETE AND VERIFIED** | `application-prod.yml`, `GlobalExceptionHandler`, `SWAGGER=404`, `OPENAPI=404`, `MALFORMED_JSON=400`, `LOG_KEY_LEAK=False`, `LOG_STACKTRACE=False` |
+| Claude Desktop integration (via `npx mcp-remote` STDIO bridge) | **IMPLEMENTED, NOT VERIFIED** | Config documented in `docs/integrations/CLAUDE.md`; Claude Desktop not installed locally |
+| Cursor IDE integration (Streamable HTTP + `X-API-Key`) | **IMPLEMENTED, NOT VERIFIED** | Config documented in `docs/integrations/CURSOR.md`; Cursor not installed locally |
+| Docker container build & runtime | **IMPLEMENTED, NOT VERIFIED** | `Dockerfile` present; Docker CLI/daemon not installed locally |
 
 ---
 
-## 3. Hardening & Test Additions Completed
+## C. Integration Results
 
-1. **`KeywordSqlMemoryRetrieverTest` (`src/test/java/com/omnimemory/memory/KeywordSqlMemoryRetrieverTest.java`)**: Added 3 focused tests verifying `SESSION > PROJECT > GLOBAL` scope precedence, exclusion of expired/superseded/duplicate memories, empty-result handling, and cross-project isolation.
-2. **`McpServerIntegrationTest` (`src/test/java/com/omnimemory/integration/McpServerIntegrationTest.java`)**: Added coverage for invalid tool arguments (`save_memory` missing `projectId`) and missing record errors (`update_memory` for unknown ID returning `isError=true`).
-3. **`GlobalExceptionHandler` (`src/main/java/com/omnimemory/common/exception/GlobalExceptionHandler.java`)**: Added explicit handlers for `HttpMessageNotReadableException` (`400`), `MethodArgumentTypeMismatchException` (`400`), `NoResourceFoundException` (`404`), and fallback `Exception` (`500`) without exposing stack traces.
-4. **`RateLimitFilter` (`src/main/java/com/omnimemory/auth/RateLimitFilter.java`)**: Added `MAX_TRACKED_BUCKETS = 10_000` stale-bucket eviction to bound memory growth under high client cardinality.
-5. **Production Configuration (`src/main/resources/application.yml`, `src/main/resources/application-prod.yml`, `Dockerfile`)**: Enabled graceful shutdown (`server.shutdown: graceful`), suppressed error stacktraces/messages (`server.error.include-stacktrace: never`, `include-message: never`), disabled Swagger/OpenAPI by default in `prod`, and added a multi-stage Java 25 `Dockerfile`.
+- **Claude Desktop:** **NOT VERIFIED** (not installed in environment). Configuration uses `npx -y mcp-remote` STDIO-to-Streamable-HTTP bridge with `X-API-Key: ${OMNIMEMORY_API_KEY}` documented in `docs/integrations/CLAUDE.md`.
+- **Cursor:** **NOT VERIFIED** (not installed in environment). Configuration uses Streamable HTTP URL `http://localhost:8080/api/v1/mcp` with `headers.X-API-Key` documented in `docs/integrations/CURSOR.md`.
+- **MCP Initialization:** **COMPLETE AND VERIFIED** (`POST /api/v1/mcp` `initialize` → `200`, `Mcp-Session-Id` returned, protocol `2025-03-26`).
+- **MCP Tools:** **COMPLETE AND VERIFIED** (`tools/list` returns all 6 tools; `tools/call` verified for `save_memory`, `get_context`, `update_memory`, `delete_memory`, `list_memories`, `search_memories`).
+- **Authentication:** **COMPLETE AND VERIFIED** (unauthenticated REST/MCP and invalid API keys return `401`).
+- **User Isolation:** **COMPLETE AND VERIFIED** (User B search returns `0` of User A's records; User B `update_memory` on User A's memory ID returns `isError=true`).
 
 ---
 
-## 4. Build & Live Verification Evidence
+## D. Test Results
 
-- **Maven Build & Tests:** `mvn clean package` -> `BUILD SUCCESS`, `Tests run: 55, Failures: 0, Errors: 0, Skipped: 0` (artifact: `target/omnimemory-ai-0.1.0-SNAPSHOT.jar`).
-- **Live Packaged JAR (`prod` profile, isolated DB `target/pkg-verify.db`):**
-  - `GET /api/v1/health` -> `200`
-  - `GET /swagger-ui/index.html` -> `404`
-  - `POST /api/v1/memories` (malformed JSON) -> `400`
-  - `POST /api/v1/users` -> `201` (API key issued)
-  - `POST /api/v1/projects` -> `201`
-  - `POST /api/v1/memories` -> `201`
-  - `GET /api/v1/context` -> `200`
-  - `POST /api/v1/mcp` (`initialize` + `tools/list`) -> `200` with all 6 MCP tools present
+- **Java Version:** `25.0.4.1` (Temurin LTS)
+- **Maven Version:** `3.9.9`
+- **Automated Tests (`mvn clean test` / `mvn clean package`):** `55` run, `0` failures, `0` errors, `0` skipped
+- **Package Build:** `mvn package` → `BUILD SUCCESS` (`target/omnimemory-ai-0.1.0-SNAPSHOT.jar`)
+- **Runtime Verification (Packaged JAR, `prod` profile, isolated `target/e2e-v1.db`):**
+  - `GET /api/v1/health` → `200`
+  - `GET /swagger-ui/index.html` → `404`, `GET /v3/api-docs` → `404`
+  - Unauthenticated REST & MCP / invalid `X-API-Key` → `401`
+  - 3-scope save (`GLOBAL`, `PROJECT`, `SESSION`) + `get_context` → `SESSION>PROJECT>GLOBAL`
+  - `update_memory`, `delete_memory`, `list_memories`, `search_memories` → all passed
+  - User B isolation (`search_memories` count `0`, `update_memory` `isError=true`) → passed
+  - Full server stop & restart on `target/e2e-v1.db` → `PERSISTED_AFTER_RESTART=True`
+  - Log inspection → `LOG_KEY_LEAK=False`, `LOG_STACKTRACE=False`
+
+---
+
+## E. Security Results
+
+- **Findings & Fixes Applied:**
+  - `GlobalExceptionHandler` hardened with `HttpMessageNotReadableException` (`400`), `MethodArgumentTypeMismatchException` (`400`), `NoResourceFoundException` (`404`), and safe `Exception` (`500`) fallback.
+  - `RateLimitFilter` hardened with `MAX_TRACKED_BUCKETS = 10_000` stale-bucket eviction.
+  - `application.yml` suppresses error stack traces and messages; `application-prod.yml` disables Swagger/OpenAPI by default.
+  - `.gitignore` updated to exclude `.env`, `.env.*`, and `.cursor/mcp.json`.
+- **Remaining Limitations:**
+  - In-memory `RateLimitFilter` state is per-JVM instance (suitable for single-node SQLite deployment).
+  - `list_memories` slices in memory after loading active user memories (safe `long` offset arithmetic prevents overflow; `Pageable` DB pagination recommended for future scale).
+  - TLS termination is expected at a reverse proxy in production (`docs/DEPLOYMENT.md`).
+
+---
+
+## F. Deployment
+
+- **Packaged JAR:** Verified (`target/omnimemory-ai-0.1.0-SNAPSHOT.jar`) under `--spring.profiles.active=prod`.
+- **Production Configuration:** `src/main/resources/application-prod.yml` (`OMNIMEMORY_DB_PATH`, `PORT`, `RATE_LIMIT_RPM`, `CONTEXT_MAX_CHARS`, `SWAGGER_ENABLED=false`, `OPENAPI_ENABLED=false`, graceful shutdown).
+- **Docker Status:** `Dockerfile` implemented (multi-stage Temurin 25, non-root `omnimemory` user, `/data` volume); **not built/run locally** because Docker is not installed.
+- **Database Persistence:** SQLite WAL mode (`busy_timeout=5000`, `foreign_keys=ON`, Hikari `maximum-pool-size: 1`) verified across process restart.
+
+---
+
+## G. Git Status
+
+- **Branch:** `main` (tracking `origin/main` at `a503fbd`)
+- **Files Changed (uncommitted release polish on top of `a503fbd`):** `.gitignore`, `docs/PROJECT_COMPLETION_REPORT.md`, `docs/RELEASE_CHECKLIST.md`, `docs/RELEASE_NOTES_v1.0.0.md`
+- **Commits Created / Pushed:** None (awaiting user review before committing/tagging `v1.0.0`).
+
+---
+
+## H. Remaining Work
+
+1. Run live GUI smoke test in **Claude Desktop** using [docs/integrations/CLAUDE.md](integrations/CLAUDE.md).
+2. Run live GUI smoke test in **Cursor** using [docs/integrations/CURSOR.md](integrations/CURSOR.md).
+3. Optionally verify `docker build` / `docker run` in an environment with Docker installed.
+4. Commit the final release doc updates, push to `origin/main`, and tag `v1.0.0`.
+
+---
+
+## I. Final Release Recommendation
+
+**READY WITH DOCUMENTED LIMITATIONS**
+
+All backend functionality, REST and MCP endpoints, authentication, user isolation, error handling, 55/55 automated tests, and packaged-JAR `prod`-profile runtime persistence checks are complete and verified. External GUI clients (Claude Desktop, Cursor) and Docker were unavailable in this environment and are honestly marked **NOT VERIFIED** with exact manual steps provided.
