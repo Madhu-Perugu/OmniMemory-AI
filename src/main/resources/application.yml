@@ -4,6 +4,8 @@ spring:
   datasource:
     url: jdbc:sqlite:omnimemory.db
     driver-class-name: org.sqlite.JDBC
+    hikari:
+      connection-init-sql: PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;
   jpa:
     database-platform: org.hibernate.community.dialect.SQLiteDialect
     hibernate:
