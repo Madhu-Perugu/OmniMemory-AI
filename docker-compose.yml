@@ -1,0 +1,22 @@
+services:
+  omnimemory:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: omnimemory-ai
+    ports:
+      - "${PORT:-8080}:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      PORT: 8080
+      OMNIMEMORY_DB_PATH: /data/omnimemory.db
+      RATE_LIMIT_RPM: ${RATE_LIMIT_RPM:-60}
+      CONTEXT_MAX_CHARS: ${CONTEXT_MAX_CHARS:-8000}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+      OPENAPI_ENABLED: ${OPENAPI_ENABLED:-false}
+    volumes:
+      - omnimemory-data:/data
+    restart: unless-stopped
+
+volumes:
+  omnimemory-data:

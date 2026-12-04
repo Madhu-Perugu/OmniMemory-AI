@@ -44,4 +44,5 @@ Thumbs.db
 # Secrets and local MCP client configs
 .env
 .env.*
+!.env.example
 .cursor/mcp.json
