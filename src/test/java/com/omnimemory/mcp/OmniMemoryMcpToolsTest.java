@@ -100,6 +100,66 @@ class OmniMemoryMcpToolsTest {
     }
 
     @Test
+    void listMemoriesHandlesEmptyResultsAndPageBeyondEnd() {
+        ToolContext ctx = authToolContext("u-1", "alice");
+        when(memoryService.search("u-1", null, null, null, null, null, true))
+                .thenReturn(List.of());
+
+        ListMemoriesResult empty = tools.listMemories(null, null, null, true, 0, 20, ctx);
+        assertThat(empty.memories()).isEmpty();
+        assertThat(empty.total()).isZero();
+
+        when(memoryService.search("u-1", null, null, null, null, null, true))
+                .thenReturn(List.of(sampleMemory("m-1", "A"), sampleMemory("m-2", "B")));
+
+        ListMemoriesResult beyond = tools.listMemories(null, null, null, true, 5, 10, ctx);
+        assertThat(beyond.memories()).isEmpty();
+        assertThat(beyond.total()).isEqualTo(2);
+    }
+
+    @Test
+    void listMemoriesHandlesIntegerMaxPageWithoutOverflow() {
+        ToolContext ctx = authToolContext("u-1", "alice");
+        when(memoryService.search("u-1", null, null, null, null, null, true))
+                .thenReturn(List.of(sampleMemory("m-1", "A"), sampleMemory("m-2", "B")));
+
+        ListMemoriesResult result = tools.listMemories(null, null, null, true, Integer.MAX_VALUE, 100, ctx);
+        assertThat(result.memories()).isEmpty();
+        assertThat(result.page()).isEqualTo(Integer.MAX_VALUE);
+        assertThat(result.size()).isEqualTo(100);
+        assertThat(result.total()).isEqualTo(2);
+    }
+
+    @Test
+    void listMemoriesClampsMinAndMaxPageSize() {
+        ToolContext ctx = authToolContext("u-1", "alice");
+        when(memoryService.search("u-1", null, null, null, null, null, true))
+                .thenReturn(List.of(sampleMemory("m-1", "A"), sampleMemory("m-2", "B")));
+
+        ListMemoriesResult minSize = tools.listMemories(null, null, null, true, -3, 0, ctx);
+        assertThat(minSize.page()).isZero();
+        assertThat(minSize.size()).isEqualTo(1);
+        assertThat(minSize.memories()).extracting(MemoryResponse::id).containsExactly("m-1");
+
+        ListMemoriesResult maxSize = tools.listMemories(null, null, null, true, 0, 500, ctx);
+        assertThat(maxSize.size()).isEqualTo(100);
+        assertThat(maxSize.memories()).hasSize(2);
+    }
+
+    @Test
+    void searchMemoriesClampsMinAndMaxLimits() {
+        ToolContext ctx = authToolContext("u-1", "alice");
+        when(memoryService.search("u-1", null, null, null, null, "java", true))
+                .thenReturn(List.of(sampleMemory("m-1", "A"), sampleMemory("m-2", "B")));
+
+        SearchMemoriesResult minLimit = tools.searchMemories("java", null, null, null, null, 0, ctx);
+        assertThat(minLimit.totalReturned()).isEqualTo(1);
+
+        SearchMemoriesResult maxLimit = tools.searchMemories("java", null, null, null, null, 500, ctx);
+        assertThat(maxLimit.totalReturned()).isEqualTo(2);
+    }
+
+    @Test
     void deleteMemoryCallsDeactivate() {
         ToolContext ctx = authToolContext("u-1", "alice");
         DeleteMemoryResult result = tools.deleteMemory("m-1", ctx);

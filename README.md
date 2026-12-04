@@ -3,7 +3,15 @@ One memory. Every AI. Zero repeated explanations.
 
 OmniMemory AI is a centralized memory and conversation management backend built with **Java 25**, **Spring Boot**, **Spring Data JPA**, and **SQLite**. It exposes a user-isolated REST API (`/api/v1`) so AI platforms and coding agents can persist and retrieve shared context across sessions and projects.
 
-For the full design, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+For the full design, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). For MCP integration, see [docs/MCP_SERVER_ARCHITECTURE.md](docs/MCP_SERVER_ARCHITECTURE.md) and [docs/CLAUDE_DESKTOP_INTEGRATION.md](docs/CLAUDE_DESKTOP_INTEGRATION.md).
+
+---
+
+## MCP Server (Streamable HTTP)
+
+OmniMemory AI also exposes an authenticated **Model Context Protocol (MCP)** Streamable HTTP endpoint at `/api/v1/mcp` (`X-API-Key` or `Authorization: Bearer <apiKey>`), providing six tools (`search_memories`, `save_memory`, `get_context`, `list_memories`, `update_memory`, `delete_memory`) backed by `MemoryService` and `ContextService`.
+
+Interactive REST API documentation (Swagger UI) is available at `http://localhost:8080/swagger-ui/index.html` (OpenAPI spec at `/v3/api-docs`).
 
 ---
 
