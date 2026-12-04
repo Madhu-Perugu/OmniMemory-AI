@@ -1,8 +1,8 @@
 # OmniMemory AI — MCP Server Adapter Architecture & Design
 
-> **Status:** Refined Architecture & Design (Pending Approval — No Production Code Modified)  
+> **Status:** Phases 1–3 Implemented & Verified (Streamable HTTP at `/api/v1/mcp`; Phase 4 STDIO Deferred)  
 > **Target Stack:** Java 25, Spring Boot 3.5.7, Maven, SQLite, Spring Data JPA  
-> **Baseline Commit:** `3aace5a` (`main`)
+> **Baseline Commit:** `b165996` (`main`)
 
 ---
 

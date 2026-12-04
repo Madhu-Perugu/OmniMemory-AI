@@ -32,6 +32,23 @@ class RateLimitFilterTest {
     }
 
     @Test
+    void enforcesRateLimitOnMcpEndpoint() throws Exception {
+        RateLimitFilter filter = new RateLimitFilter(new ObjectMapper(), true, 1);
+
+        MockHttpServletRequest req1 = new MockHttpServletRequest("POST", "/api/v1/mcp");
+        req1.setRemoteAddr("10.0.0.2");
+        MockHttpServletResponse res1 = new MockHttpServletResponse();
+        filter.doFilter(req1, res1, new MockFilterChain());
+        assertThat(res1.getStatus()).isEqualTo(200);
+
+        MockHttpServletRequest req2 = new MockHttpServletRequest("POST", "/api/v1/mcp");
+        req2.setRemoteAddr("10.0.0.2");
+        MockHttpServletResponse res2 = new MockHttpServletResponse();
+        filter.doFilter(req2, res2, new MockFilterChain());
+        assertThat(res2.getStatus()).isEqualTo(429);
+    }
+
+    @Test
     void doesNotFilterNonSensitiveEndpoints() {
         RateLimitFilter filter = new RateLimitFilter(new ObjectMapper(), true, 1);
         MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/v1/health");
