@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.omnimemory.auth.ApiKeyHasher;
+import com.omnimemory.auth.ApiKeyRepository;
 import com.omnimemory.common.exception.ConflictException;
 import com.omnimemory.common.exception.ResourceNotFoundException;
 import com.omnimemory.user.dto.RegisterUserRequest;
@@ -25,6 +26,9 @@ class UserServiceTest {
 
     @Mock
     private UserRepository userRepository;
+
+    @Mock
+    private ApiKeyRepository apiKeyRepository;
 
     @Mock
     private ApiKeyHasher apiKeyHasher;

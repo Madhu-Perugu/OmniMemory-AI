@@ -6,6 +6,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
@@ -14,7 +15,11 @@ import jakarta.persistence.Table;
  * Individual turn inside a {@link Conversation}, ordered by {@code sequenceNumber}.
  */
 @Entity
-@Table(name = "messages")
+@Table(
+        name = "messages",
+        indexes = {
+                @Index(name = "idx_messages_conv_seq", columnList = "conversation_id, sequence_number")
+        })
 public class Message extends BaseEntity {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)

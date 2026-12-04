@@ -20,4 +20,9 @@ public interface MemoryRepository extends JpaRepository<Memory, String> {
 
     List<Memory> findAllByUserIdAndSessionIdAndActiveTrueOrderByImportanceDescUpdatedAtDesc(
             String userId, String sessionId);
+
+    List<Memory> findAllByUserIdAndContentHashAndActiveTrue(String userId, String contentHash);
+
+    List<Memory> findAllByUserIdAndScopeAndTitleIgnoreCaseAndActiveTrue(
+            String userId, MemoryScope scope, String title);
 }

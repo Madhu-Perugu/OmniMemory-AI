@@ -1,6 +1,8 @@
 package com.omnimemory.user;
 
+import com.omnimemory.auth.ApiKey;
 import com.omnimemory.auth.ApiKeyHasher;
+import com.omnimemory.auth.ApiKeyRepository;
 import com.omnimemory.common.exception.ConflictException;
 import com.omnimemory.common.exception.ResourceNotFoundException;
 import com.omnimemory.user.dto.RegisterUserRequest;
@@ -16,10 +18,15 @@ import org.springframework.transaction.annotation.Transactional;
 public class UserService {
 
     private final UserRepository userRepository;
+    private final ApiKeyRepository apiKeyRepository;
     private final ApiKeyHasher apiKeyHasher;
 
-    public UserService(UserRepository userRepository, ApiKeyHasher apiKeyHasher) {
+    public UserService(
+            UserRepository userRepository,
+            ApiKeyRepository apiKeyRepository,
+            ApiKeyHasher apiKeyHasher) {
         this.userRepository = userRepository;
+        this.apiKeyRepository = apiKeyRepository;
         this.apiKeyHasher = apiKeyHasher;
     }
 
@@ -37,7 +44,9 @@ public class UserService {
 
         String rawKey = apiKeyHasher.generateRawKey();
         String keyHash = apiKeyHasher.hash(rawKey);
-        User saved = userRepository.save(new User(normalizedUsername, normalizedEmail, keyHash));
+        String keyPrefix = rawKey.substring(0, Math.min(rawKey.length(), 12));
+        User saved = userRepository.save(new User(normalizedUsername, normalizedEmail, null));
+        apiKeyRepository.save(new ApiKey(saved, keyHash, keyPrefix, "default", null));
 
         return new RegisterUserResponse(
                 saved.getId(),

@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 
 import com.omnimemory.common.exception.BadRequestException;
 import com.omnimemory.conversation.ConversationService;
+import com.omnimemory.conversation.MessageRepository;
 import com.omnimemory.memory.dto.CreateMemoryRequest;
 import com.omnimemory.memory.dto.MemoryResponse;
 import com.omnimemory.project.Project;
@@ -37,6 +38,8 @@ class MemoryServiceTest {
     private SessionService sessionService;
     @Mock
     private ConversationService conversationService;
+    @Mock
+    private MessageRepository messageRepository;
 
     @InjectMocks
     private MemoryService memoryService;

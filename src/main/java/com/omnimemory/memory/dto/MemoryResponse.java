@@ -14,28 +14,46 @@ public record MemoryResponse(
         String projectId,
         String sessionId,
         String sourceConversationId,
+        String sourceMessageId,
+        String previousVersionId,
+        String supersededById,
         MemoryCategory category,
         String title,
         String content,
         String tags,
         int importance,
+        double confidence,
+        Instant expiresAt,
         boolean active,
+        boolean deduplicated,
+        boolean conflictDetected,
         Instant createdAt,
         Instant updatedAt) {
 
     public static MemoryResponse from(Memory memory) {
+        return from(memory, false, false);
+    }
+
+    public static MemoryResponse from(Memory memory, boolean deduplicated, boolean conflictDetected) {
         return new MemoryResponse(
                 memory.getId(),
                 memory.getScope(),
                 memory.getProject() != null ? memory.getProject().getId() : null,
                 memory.getSession() != null ? memory.getSession().getId() : null,
                 memory.getSourceConversation() != null ? memory.getSourceConversation().getId() : null,
+                memory.getSourceMessage() != null ? memory.getSourceMessage().getId() : null,
+                memory.getPreviousVersion() != null ? memory.getPreviousVersion().getId() : null,
+                memory.getSupersededById(),
                 memory.getCategory(),
                 memory.getTitle(),
                 memory.getContent(),
                 memory.getTags(),
                 memory.getImportance(),
+                memory.getConfidence(),
+                memory.getExpiresAt(),
                 memory.isActive(),
+                deduplicated,
+                conflictDetected,
                 memory.getCreatedAt(),
                 memory.getUpdatedAt());
     }

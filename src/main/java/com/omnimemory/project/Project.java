@@ -5,6 +5,7 @@ import com.omnimemory.user.User;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
@@ -13,7 +14,11 @@ import jakarta.persistence.Table;
  * Logical workspace or codebase used to scope sessions, conversations, and memories.
  */
 @Entity
-@Table(name = "projects")
+@Table(
+        name = "projects",
+        indexes = {
+                @Index(name = "idx_projects_user_id", columnList = "user_id")
+        })
 public class Project extends BaseEntity {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)

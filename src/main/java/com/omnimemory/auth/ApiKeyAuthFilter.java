@@ -8,6 +8,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.time.Instant;
 import java.util.Optional;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpMethod;
@@ -27,14 +28,17 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
     public static final String API_KEY_HEADER = "X-API-Key";
     private static final String BEARER_PREFIX = "Bearer ";
 
+    private final ObjectProvider<ApiKeyRepository> apiKeyRepositoryProvider;
     private final ObjectProvider<UserRepository> userRepositoryProvider;
     private final ObjectProvider<ApiKeyHasher> apiKeyHasherProvider;
     private final ObjectMapper objectMapper;
 
     public ApiKeyAuthFilter(
+            ObjectProvider<ApiKeyRepository> apiKeyRepositoryProvider,
             ObjectProvider<UserRepository> userRepositoryProvider,
             ObjectProvider<ApiKeyHasher> apiKeyHasherProvider,
             ObjectMapper objectMapper) {
+        this.apiKeyRepositoryProvider = apiKeyRepositoryProvider;
         this.userRepositoryProvider = userRepositoryProvider;
         this.apiKeyHasherProvider = apiKeyHasherProvider;
         this.objectMapper = objectMapper;
@@ -63,21 +67,45 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
             return;
         }
 
+        ApiKeyRepository apiKeyRepository = apiKeyRepositoryProvider.getIfAvailable();
         UserRepository userRepository = userRepositoryProvider.getIfAvailable();
         ApiKeyHasher apiKeyHasher = apiKeyHasherProvider.getIfAvailable();
-        if (userRepository == null || apiKeyHasher == null) {
+        if (apiKeyHasher == null || (apiKeyRepository == null && userRepository == null)) {
             writeUnauthorized(response, "Authentication service unavailable");
             return;
         }
 
         String hash = apiKeyHasher.hash(rawKey.get());
-        Optional<User> user = userRepository.findByApiKeyHashAndActiveTrue(hash);
-        if (user.isEmpty()) {
+        Instant now = Instant.now();
+
+        if (apiKeyRepository != null) {
+            Optional<ApiKey> apiKeyOpt = apiKeyRepository.findActiveByKeyHash(hash);
+            if (apiKeyOpt.isPresent()) {
+                ApiKey apiKey = apiKeyOpt.get();
+                if (apiKey.isExpired(now)) {
+                    writeUnauthorized(response, "API key has expired");
+                    return;
+                }
+                apiKey.markUsed(now);
+                apiKeyRepository.save(apiKey);
+                User authenticated = apiKey.getUser();
+                request.setAttribute(
+                        AUTHENTICATED_USER_ATTR,
+                        new UserPrincipal(authenticated.getId(), authenticated.getUsername()));
+                filterChain.doFilter(request, response);
+                return;
+            }
+        }
+
+        Optional<User> legacyUser = userRepository != null
+                ? userRepository.findByApiKeyHashAndActiveTrue(hash)
+                : Optional.empty();
+        if (legacyUser.isEmpty()) {
             writeUnauthorized(response, "Invalid or inactive API key");
             return;
         }
 
-        User authenticated = user.get();
+        User authenticated = legacyUser.get();
         request.setAttribute(
                 AUTHENTICATED_USER_ATTR,
                 new UserPrincipal(authenticated.getId(), authenticated.getUsername()));

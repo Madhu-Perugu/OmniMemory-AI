@@ -7,6 +7,7 @@ import com.omnimemory.user.User;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
@@ -15,7 +16,13 @@ import jakarta.persistence.Table;
  * Ordered dialogue thread owned by a user and optionally linked to a project and session.
  */
 @Entity
-@Table(name = "conversations")
+@Table(
+        name = "conversations",
+        indexes = {
+                @Index(name = "idx_conversations_user_id", columnList = "user_id"),
+                @Index(name = "idx_conversations_project_id", columnList = "project_id"),
+                @Index(name = "idx_conversations_session_id", columnList = "session_id")
+        })
 public class Conversation extends BaseEntity {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)

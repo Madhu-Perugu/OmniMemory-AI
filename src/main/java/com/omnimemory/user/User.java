@@ -18,7 +18,7 @@ public class User extends BaseEntity {
     @Column(nullable = false, unique = true, length = 255)
     private String email;
 
-    @Column(name = "api_key_hash", nullable = false, length = 128)
+    @Column(name = "api_key_hash", length = 128)
     private String apiKeyHash;
 
     @Column(nullable = false)

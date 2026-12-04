@@ -28,8 +28,9 @@ public class ContextController {
             @RequestParam(required = false) String sessionId,
             @RequestParam(required = false) String query,
             @RequestParam(defaultValue = "20") int memoryLimit,
-            @RequestParam(defaultValue = "10") int messageLimit) {
+            @RequestParam(defaultValue = "10") int messageLimit,
+            @RequestParam(required = false) Integer maxChars) {
         return contextService.assembleContext(
-                principal.userId(), projectId, sessionId, query, memoryLimit, messageLimit);
+                principal.userId(), projectId, sessionId, query, memoryLimit, messageLimit, maxChars);
     }
 }

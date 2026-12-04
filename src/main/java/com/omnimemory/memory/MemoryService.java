@@ -4,6 +4,8 @@ import com.omnimemory.common.exception.BadRequestException;
 import com.omnimemory.common.exception.ResourceNotFoundException;
 import com.omnimemory.conversation.Conversation;
 import com.omnimemory.conversation.ConversationService;
+import com.omnimemory.conversation.Message;
+import com.omnimemory.conversation.MessageRepository;
 import com.omnimemory.memory.dto.CreateMemoryRequest;
 import com.omnimemory.memory.dto.MemoryResponse;
 import com.omnimemory.memory.dto.UpdateMemoryRequest;
@@ -13,13 +15,20 @@ import com.omnimemory.session.Session;
 import com.omnimemory.session.SessionService;
 import com.omnimemory.user.User;
 import com.omnimemory.user.UserService;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Manages scoped memories (GLOBAL, PROJECT, SESSION) with strict user ownership and validation.
+ * Manages scoped memories (GLOBAL, PROJECT, SESSION) with deduplication, versioning,
+ * expiration, provenance, conflict detection, and strict user ownership.
  */
 @Service
 public class MemoryService {
@@ -29,22 +38,30 @@ public class MemoryService {
     private final ProjectService projectService;
     private final SessionService sessionService;
     private final ConversationService conversationService;
+    private final MessageRepository messageRepository;
 
     public MemoryService(
             MemoryRepository memoryRepository,
             UserService userService,
             ProjectService projectService,
             SessionService sessionService,
-            ConversationService conversationService) {
+            ConversationService conversationService,
+            MessageRepository messageRepository) {
         this.memoryRepository = memoryRepository;
         this.userService = userService;
         this.projectService = projectService;
         this.sessionService = sessionService;
         this.conversationService = conversationService;
+        this.messageRepository = messageRepository;
     }
 
     @Transactional
     public MemoryResponse create(String userId, CreateMemoryRequest request) {
+        Instant now = Instant.now();
+        if (request.expiresAt() != null && !request.expiresAt().isAfter(now)) {
+            throw new BadRequestException("expiresAt must be in the future");
+        }
+
         User user = userService.findActiveUser(userId);
         Project project = hasText(request.projectId())
                 ? projectService.findOwnedProject(userId, request.projectId())
@@ -55,10 +72,35 @@ public class MemoryService {
         Conversation sourceConversation = hasText(request.sourceConversationId())
                 ? conversationService.findOwnedConversation(userId, request.sourceConversationId())
                 : null;
+        Message sourceMessage = hasText(request.sourceMessageId())
+                ? findOwnedMessage(userId, request.sourceMessageId(), sourceConversation)
+                : null;
+
+        if (sourceConversation == null && sourceMessage != null) {
+            sourceConversation = sourceMessage.getConversation();
+        }
 
         project = validateScopeAndResolveProject(request.scope(), project, session);
 
+        String title = request.title().trim();
+        String content = request.content().trim();
+        String projectId = project != null ? project.getId() : null;
+        String sessionId = session != null ? session.getId() : null;
+        String contentHash = computeContentHash(request.scope(), projectId, sessionId, title, content);
+
+        List<Memory> duplicates = memoryRepository.findAllByUserIdAndContentHashAndActiveTrue(userId, contentHash);
+        for (Memory dup : duplicates) {
+            if (!dup.isExpired(now)) {
+                return MemoryResponse.from(dup, true, false);
+            }
+        }
+
+        Memory toSupersede = resolveSupersededMemory(
+                userId, request.supersedesMemoryId(), request.scope(), projectId, sessionId, title, now);
+
         int importance = request.importance() != null ? request.importance() : 3;
+        double confidence = request.confidence() != null ? request.confidence() : 1.0;
+
         Memory memory = new Memory(
                 user,
                 project,
@@ -66,11 +108,27 @@ public class MemoryService {
                 sourceConversation,
                 request.scope(),
                 request.category(),
-                request.title().trim(),
-                request.content().trim(),
+                title,
+                content,
                 trimToNull(request.tags()),
                 importance);
-        return MemoryResponse.from(memoryRepository.save(memory));
+        memory.setSourceMessage(sourceMessage);
+        memory.setContentHash(contentHash);
+        memory.setConfidence(confidence);
+        memory.setExpiresAt(request.expiresAt());
+        if (toSupersede != null) {
+            memory.setPreviousVersion(toSupersede);
+        }
+
+        Memory saved = memoryRepository.save(memory);
+        boolean conflictDetected = false;
+        if (toSupersede != null) {
+            toSupersede.setActive(false);
+            toSupersede.setSupersededById(saved.getId());
+            memoryRepository.save(toSupersede);
+            conflictDetected = true;
+        }
+        return MemoryResponse.from(saved, false, conflictDetected);
     }
 
     @Transactional(readOnly = true)
@@ -83,6 +141,7 @@ public class MemoryService {
             String query,
             Boolean active) {
         boolean targetActive = active == null || active;
+        Instant now = Instant.now();
         List<Memory> candidates;
         if (!targetActive) {
             candidates = memoryRepository.findAllByUserIdOrderByImportanceDescUpdatedAtDesc(userId);
@@ -103,6 +162,7 @@ public class MemoryService {
         String normalizedQuery = hasText(query) ? query.trim().toLowerCase(Locale.ROOT) : null;
         return candidates.stream()
                 .filter(m -> m.isActive() == targetActive)
+                .filter(m -> !targetActive || !m.isExpired(now))
                 .filter(m -> scope == null || m.getScope() == scope)
                 .filter(m -> !hasText(projectId) || (m.getProject() != null && projectId.equals(m.getProject().getId())))
                 .filter(m -> !hasText(sessionId) || (m.getSession() != null && sessionId.equals(m.getSession().getId())))
@@ -119,34 +179,81 @@ public class MemoryService {
 
     @Transactional
     public MemoryResponse update(String userId, String memoryId, UpdateMemoryRequest request) {
-        Memory memory = findOwnedMemory(userId, memoryId);
-        if (request.category() != null) {
-            memory.setCategory(request.category());
+        Instant now = Instant.now();
+        if (request.expiresAt() != null && !request.expiresAt().isAfter(now)) {
+            throw new BadRequestException("expiresAt must be in the future");
         }
+
+        Memory current = findOwnedMemory(userId, memoryId);
+        String nextTitle = current.getTitle();
         if (request.title() != null) {
             String trimmed = request.title().trim();
             if (trimmed.isEmpty()) {
                 throw new BadRequestException("title must not be blank");
             }
-            memory.setTitle(trimmed);
+            nextTitle = trimmed;
         }
+        String nextContent = current.getContent();
         if (request.content() != null) {
             String trimmed = request.content().trim();
             if (trimmed.isEmpty()) {
                 throw new BadRequestException("content must not be blank");
             }
-            memory.setContent(trimmed);
+            nextContent = trimmed;
+        }
+
+        boolean contentChanged = !Objects.equals(current.getTitle(), nextTitle)
+                || !Objects.equals(current.getContent(), nextContent);
+
+        if (contentChanged) {
+            Memory nextVersion = new Memory(
+                    current.getUser(),
+                    current.getProject(),
+                    current.getSession(),
+                    current.getSourceConversation(),
+                    current.getScope(),
+                    request.category() != null ? request.category() : current.getCategory(),
+                    nextTitle,
+                    nextContent,
+                    request.tags() != null ? trimToNull(request.tags()) : current.getTags(),
+                    request.importance() != null ? request.importance() : current.getImportance());
+            nextVersion.setSourceMessage(current.getSourceMessage());
+            nextVersion.setPreviousVersion(current);
+            nextVersion.setConfidence(request.confidence() != null ? request.confidence() : current.getConfidence());
+            nextVersion.setExpiresAt(request.expiresAt() != null ? request.expiresAt() : current.getExpiresAt());
+            nextVersion.setContentHash(computeContentHash(
+                    nextVersion.getScope(),
+                    nextVersion.getProject() != null ? nextVersion.getProject().getId() : null,
+                    nextVersion.getSession() != null ? nextVersion.getSession().getId() : null,
+                    nextTitle,
+                    nextContent));
+
+            Memory saved = memoryRepository.save(nextVersion);
+            current.setActive(false);
+            current.setSupersededById(saved.getId());
+            memoryRepository.save(current);
+            return MemoryResponse.from(saved, false, false);
+        }
+
+        if (request.category() != null) {
+            current.setCategory(request.category());
         }
         if (request.tags() != null) {
-            memory.setTags(trimToNull(request.tags()));
+            current.setTags(trimToNull(request.tags()));
         }
         if (request.importance() != null) {
-            memory.setImportance(request.importance());
+            current.setImportance(request.importance());
+        }
+        if (request.confidence() != null) {
+            current.setConfidence(request.confidence());
+        }
+        if (request.expiresAt() != null) {
+            current.setExpiresAt(request.expiresAt());
         }
         if (request.active() != null) {
-            memory.setActive(request.active());
+            current.setActive(request.active());
         }
-        return MemoryResponse.from(memoryRepository.save(memory));
+        return MemoryResponse.from(memoryRepository.save(current));
     }
 
     @Transactional
@@ -160,6 +267,43 @@ public class MemoryService {
     public Memory findOwnedMemory(String userId, String memoryId) {
         return memoryRepository.findByIdAndUserId(memoryId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Memory not found"));
+    }
+
+    private Message findOwnedMessage(String userId, String messageId, Conversation expectedConversation) {
+        Message message = messageRepository.findById(messageId)
+                .filter(m -> m.getConversation().getUser().getId().equals(userId))
+                .orElseThrow(() -> new ResourceNotFoundException("Source message not found"));
+        if (expectedConversation != null
+                && !message.getConversation().getId().equals(expectedConversation.getId())) {
+            throw new BadRequestException("Source message does not belong to sourceConversationId");
+        }
+        return message;
+    }
+
+    private Memory resolveSupersededMemory(
+            String userId,
+            String supersedesMemoryId,
+            MemoryScope scope,
+            String projectId,
+            String sessionId,
+            String title,
+            Instant now) {
+        if (hasText(supersedesMemoryId)) {
+            return findOwnedMemory(userId, supersedesMemoryId);
+        }
+        List<Memory> sameTitle = memoryRepository
+                .findAllByUserIdAndScopeAndTitleIgnoreCaseAndActiveTrue(userId, scope, title);
+        for (Memory candidate : sameTitle) {
+            if (candidate.isExpired(now)) {
+                continue;
+            }
+            String candProjectId = candidate.getProject() != null ? candidate.getProject().getId() : null;
+            String candSessionId = candidate.getSession() != null ? candidate.getSession().getId() : null;
+            if (Objects.equals(projectId, candProjectId) && Objects.equals(sessionId, candSessionId)) {
+                return candidate;
+            }
+        }
+        return null;
     }
 
     private Project validateScopeAndResolveProject(MemoryScope scope, Project project, Session session) {
@@ -192,6 +336,21 @@ public class MemoryService {
                 yield project;
             }
         };
+    }
+
+    private String computeContentHash(
+            MemoryScope scope, String projectId, String sessionId, String title, String content) {
+        String canonical = scope.name() + "|"
+                + Objects.toString(projectId, "") + "|"
+                + Objects.toString(sessionId, "") + "|"
+                + title.toLowerCase(Locale.ROOT) + "|"
+                + content;
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(canonical.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 algorithm unavailable", ex);
+        }
     }
 
     private boolean matchesQuery(Memory memory, String normalizedQuery) {
