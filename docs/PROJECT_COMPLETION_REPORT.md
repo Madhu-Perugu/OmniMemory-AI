@@ -1,7 +1,7 @@
 # OmniMemory AI — Final Release Completion Report (`v1.0.0`)
 
-**Repository:** `https://github.com/Madhu-Perugu/OmniMemory-AI.git`  
-**Base Commit:** `a503fbd`  
+**Repository:** `https://github.com/Madhu-Perugu/OmniMemory-AI.git`
+**Base Commit:** `bd69d9c`
 **Stack:** Java `25.0.4.1`, Maven `3.9.9`, Spring Boot `3.5.7`, Spring AI `1.1.8`, MCP SDK `0.18.3`, Hibernate `6.6.33.Final`, SQLite JDBC `3.49.1.0`
 
 ---

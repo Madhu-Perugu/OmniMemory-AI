@@ -1,400 +1,123 @@
-# OmniMemory AI — MVP Architecture Document
+# OmniMemory AI — System Architecture (`v1.0.0`)
 
-> **Status:** Proposed Baseline (Task 2)  
-> **Architecture Style:** Modular Monolith (Backend-First)  
-> **Primary Interface:** Versioned REST API (`/api/v1`)
+> **Status:** Implemented & Verified (`v1.0.0`)
+>
+> **Architecture Style:** Modular Monolith
+>
+> **Interfaces:** Versioned REST API (`/api/v1/**`) & MCP Streamable HTTP Server (`/api/v1/mcp`)
 
 ---
 
 ## 1. Project Overview
 
-**OmniMemory AI** is a centralized memory and conversation management backend designed to work across multiple AI platforms (such as ChatGPT, Gemini, Claude) and AI coding agents.
+**OmniMemory AI** ("One memory. Every AI. Zero repeated explanations.") is a centralized, persistent, user-owned memory and conversation backend built with **Java 25**, **Spring Boot 3.5.7**, **Spring AI 1.1.8**, **Spring Data JPA / Hibernate**, and **SQLite**.
 
-Today, users repeatedly re-explain their project background, architectural decisions, preferences, and ongoing work whenever they switch AI tools or start new chat sessions. OmniMemory AI solves this by providing a single, persistent, user-owned backend that stores structured conversations, sessions, project context, and reusable memories—exposing them through clean APIs so any AI client or agent can store and retrieve relevant context on demand.
-
-This document defines the **Minimum Viable Product (MVP)** architecture: simple to build, easy to test, strictly isolated per user, and structured so future integrations (including MCP) can be added without rewriting core business logic.
+It allows AI platforms and coding agents (Claude Desktop, Cursor, custom agents, REST clients) to store, search, update, and retrieve user-isolated context across projects and sessions without repeating background, preferences, or architectural decisions.
 
 ---
 
-## 2. Functional Requirements
+## 2. Implemented Capabilities
 
-### MVP Scope (Phase 1)
-1. **User Management & Authentication**
-   - Register/manage user accounts and issue API credentials (API keys or bearer tokens) for programmatic access by AI clients and agents.
-2. **Project Management**
-   - Create, list, update, and archive projects (`Project`) to group related conversations, sessions, and memories.
-3. **Session Management**
-   - Start, inspect, and close working sessions (`Session`) tied to a user and optionally scoped to a project and client/platform (e.g., `claude-code`, `chatgpt`, `gemini`, `cursor`).
-4. **Conversation & Message Logging**
-   - Create conversations (`Conversation`) and append ordered messages (`Message`) with role (`USER`, `ASSISTANT`, `SYSTEM`, `TOOL`), content, timestamps, and optional metadata.
-5. **Memory Management**
-   - Create, read, update, deactivate/delete, and search persistent memories (`Memory`).
-   - Support **project-level** memories (shared across all sessions in a project), **session-level** memories (ephemeral or scoped to a single session), and **global/user-level** memories (personal preferences across all projects).
-6. **Context Retrieval**
-   - Retrieve assembled context for a given user, project, and/or session (e.g., active memories + recent conversation messages) via a dedicated REST endpoint.
-
-### Out of Scope for MVP
-- Vector databases, embedding pipelines, or semantic similarity search (keyword/tag/recency filtering via SQLite is used first).
-- Microservices or distributed message brokers.
-- Live MCP server implementation (architecture must only keep a clean seam for it).
-- Frontend UI.
+1. **User Management & Multi-Key Authentication (`auth`, `user`)**
+   - User registration (`POST /api/v1/users`) and profile lookup (`GET /api/v1/users/me`).
+   - Multi-key lifecycle (`POST/GET/DELETE /api/v1/auth/keys`, `POST /api/v1/auth/keys/{keyId}/rotate`) with SHA-256 hashing (`ApiKeyHasher`), expiration, revocation, and `lastUsedAt` tracking.
+   - Sliding-window per-user rate limiting (`RateLimitFilter` with `MAX_TRACKED_BUCKETS = 10_000` stale-bucket eviction).
+2. **Project & Session Management (`project`, `session`)**
+   - User-owned projects (`Project`) and working sessions (`Session`) with `clientPlatform` tracking and active/closed lifecycle.
+3. **Conversation & Message Logging (`conversation`)**
+   - Ordered conversations (`Conversation`) and messages (`Message`) with role (`USER`, `ASSISTANT`, `SYSTEM`, `TOOL`) and sequence numbers.
+4. **Memory Lifecycle & Scopes (`memory`)**
+   - `GLOBAL`, `PROJECT`, and `SESSION` scopes.
+   - SHA-256 `contentHash` deduplication, same-title conflict detection and superseding (`previousVersionId` / `supersededById`), `expiresAt` expiration, message provenance, and soft deactivation (`active = false`).
+5. **Ranked Context Assembly (`memory`)**
+   - `KeywordSqlMemoryRetriever` & `ContextService` rank active memories (`SESSION > PROJECT > GLOBAL`, importance, confidence, recency, keyword match) within a configurable `maxChars` budget (default `8000`).
+6. **MCP Streamable HTTP Server (`mcp`)**
+   - Spring AI MCP Server (`STREAMABLE` / `SYNC`) mounted at `/api/v1/mcp`.
+   - Exposes six user-isolated tools via `OmniMemoryMcpTools`: `search_memories`, `save_memory`, `get_context`, `list_memories`, `update_memory`, and `delete_memory`.
+   - Propagates the authenticated `UserPrincipal` safely through `McpTransportContext` (no `userId` tool parameter exposed to callers).
 
 ---
 
-## 3. Non-Functional Requirements
-
-1. **Modularity & Maintainability:** Clear separation between REST controllers, application services, domain models, and persistence repositories within a modular monolith.
-2. **Data Isolation & Security:** Every query and mutation must enforce user ownership (`userId`). No user can read or modify another user's projects, sessions, conversations, or memories.
-3. **Reliability & Persistence:** Durable local/embedded storage via SQLite with transactional integrity around multi-step writes.
-4. **Testability:** Core business logic must be unit-testable with JUnit 5 and Mockito without requiring a running web server, complemented by slice/integration tests.
-5. **Extensibility:** External AI platform integrations and future MCP adapters must depend on internal service interfaces (ports), not vice versa.
-6. **Simplicity:** Minimal operational footprint—single executable Spring Boot JAR and a single SQLite database file.
-
----
-
-## 4. Technology Stack and Justification
-
-| Technology | Role | Justification |
-| :--- | :--- | :--- |
-| **Java 25** | Language & Runtime | Modern LTS runtime already installed in the development environment; provides records, pattern matching, sealed types, and virtual threads. |
-| **Spring Boot** | Application Framework | Industry-standard Java backend framework offering dependency injection, Spring MVC, validation, security, configuration management, and testing support out of the box. |
-| **Maven** | Build & Dependency Tool | Standard, declarative build lifecycle (`pom.xml`) with strong Spring Boot plugin support; Apache Maven 3.9.9 is already available locally. |
-| **SQLite** | Embedded Relational Database | Zero-infrastructure, file-based SQL database ideal for a backend-first MVP and local/single-node deployment; avoids external DB setup overhead. |
-| **Spring Data JPA** | ORM & Data Access | Reduces boilerplate CRUD and query code via repository interfaces while keeping schema and entity relationships explicit. *(Note: Requires `sqlite-jdbc` and `hibernate-community-dialects` for Hibernate/SQLite compatibility, plus careful handling of SQLite's single-writer concurrency.)* |
-| **REST APIs (Spring Web)** | Primary Communication | Universal HTTP/JSON interface consumable by any AI agent, CLI tool, browser extension, or backend service. |
-| **JUnit 5** | Testing Framework | Standard modern Java test runner with parameterized tests, nested suites, and lifecycle hooks. |
-| **Mockito** | Mocking Framework | Enables fast, isolated unit tests for service-layer business rules without touching the database. |
-| **Git & GitHub** | Version Control | Clean branching, code review, and milestone tracking. |
-
----
-
-## 5. High-Level Architecture
-
-OmniMemory AI follows a **Modular Monolith** architecture organized into cohesive domain modules inside a single Spring Boot application.
+## 3. High-Level Architecture
 
 ```mermaid
 flowchart TD
-    Clients["AI Clients & Agents (ChatGPT / Gemini / Claude / Coding Agents / Future MCP)"]
-    REST["REST API Layer (Controllers, DTOs, Validation, Auth Filter)"]
-    
-    subgraph App["OmniMemory AI Modular Monolith"]
+    RESTClients["REST Clients / OpenAPI Consumers"]
+    MCPClients["MCP Clients (Cursor / Claude Desktop via mcp-remote / HTTP)"]
+
+    AuthFilter["ApiKeyAuthFilter (X-API-Key / Bearer -> UserPrincipal)"]
+    RateFilter["RateLimitFilter (Per-User RPM + Bucket Eviction)"]
+
+    REST["REST Controllers (/api/v1/**)"]
+    MCP["Spring AI MCP Streamable HTTP (/api/v1/mcp + McpTransportContext)"]
+    MCPTools["OmniMemoryMcpTools (6 @Tool methods)"]
+
+    subgraph Core["OmniMemory AI Modular Monolith"]
         direction TB
-        UserMod["User & Auth Module"]
-        ProjectMod["Project Module"]
-        SessionMod["Session Module"]
-        ConvMod["Conversation & Message Module"]
-        MemMod["Memory & Context Module"]
-        Common["Shared Kernel (Exceptions, Auditing, Pagination)"]
+        UserMod["User & Auth Services (UserService, ApiKeyService)"]
+        ProjMod["Project & Session Services"]
+        ConvMod["Conversation Service"]
+        MemMod["MemoryService, ContextService, KeywordSqlMemoryRetriever"]
+        ErrMod["GlobalExceptionHandler (RFC 9457 ProblemDetail)"]
     end
 
-    JPA["Spring Data JPA / Hibernate"]
-    DB[("SQLite Database")]
+    JPA["Spring Data JPA / Hibernate 6.6"]
+    DB[("SQLite (WAL Mode, Hikari Pool Size 1)")]
 
-    Clients -->|"HTTPS / JSON + API Key"| REST
+    RESTClients -->|"HTTP/JSON + API Key"| AuthFilter
+    MCPClients -->|"Streamable HTTP + API Key"| AuthFilter
+    AuthFilter --> RateFilter
+    RateFilter --> REST
+    RateFilter --> MCP
+    MCP --> MCPTools
     REST --> UserMod
-    REST --> ProjectMod
-    REST --> SessionMod
+    REST --> ProjMod
     REST --> ConvMod
     REST --> MemMod
-
-    UserMod --> JPA
-    ProjectMod --> JPA
-    SessionMod --> JPA
-    ConvMod --> JPA
-    MemMod --> JPA
-    JPA --> DB
+    MCPTools --> MemMod
+    Core --> JPA --> DB
 ```
-
-### Key Architectural Principles
-- **Controllers are thin:** They handle HTTP mapping, input validation, authenticated user resolution, and DTO conversion—never business logic or direct repository calls.
-- **Services own business rules & transactions:** Each module exposes a service API (`@Service`) that enforces ownership checks and invariants.
-- **No cross-module entity leakage over HTTP:** Controllers accept and return dedicated request/response DTOs (Java `record`s), never JPA entities.
 
 ---
 
-## 6. Module Responsibilities
+## 4. Technology Stack
 
-| Module | Responsibility |
+| Component | Technology & Version |
 | :--- | :--- |
-| **`user` / `auth`** | Manages `User` accounts, API key hashing/verification, and resolving the currently authenticated `UserPrincipal` for every request. |
-| **`project`** | Manages `Project` lifecycle (create, rename, archive, lookup) and enforces project ownership per user. |
-| **`session`** | Tracks active and closed `Session` instances, linking a user, optional project, and source AI platform/agent metadata. |
-| **`conversation`** | Manages `Conversation` threads and ordered `Message` entries, including message pagination and association with sessions/projects. |
-| **`memory`** | Manages `Memory` records (user-level, project-level, session-level), keyword/tag/scope filtering, and **context assembly** (combining relevant memories + recent messages into a compact payload for AI tools). |
-| **`common`** | Shared base entity fields (`createdAt`, `updatedAt`), global exception handling (`@RestControllerAdvice` returning RFC 7807 `ProblemDetail`), pagination helpers, and common value types. |
+| **Runtime** | Java `25` (Temurin `25.0.4.1`) |
+| **Framework** | Spring Boot `3.5.7` |
+| **MCP Integration** | Spring AI `1.1.8` (`spring-ai-starter-mcp-server-webmvc`), MCP SDK `0.18.3` |
+| **Persistence** | Spring Data JPA, Hibernate `6.6.33.Final`, SQLite JDBC `3.49.1.0` |
+| **API Docs** | `springdoc-openapi-starter-webmvc-ui` (enabled in dev, disabled by default in `prod`) |
+| **Build & Test** | Apache Maven `3.9.9`, JUnit 5, Mockito, `MockMvc` |
 
 ---
 
-## 7. Initial Database Entities and Relationships
+## 5. Authentication & User Isolation Flow
 
-### Entity Responsibilities & Relationship Rationale
-
-Before finalizing the schema, here is how the six core entities relate and why each exists:
-
-1. **`User`**
-   - **Responsibility:** Represents the owner of all data in the system. Stores identity (`id`, `username`, `email`) and hashed API credential (`apiKeyHash`) or auth metadata.
-   - **Relationships:** One `User` owns many `Project`s, `Session`s, `Conversation`s, and `Memory` entries.
-
-2. **`Project`**
-   - **Responsibility:** Represents a logical workspace or codebase (e.g., `"OmniMemory-AI"`, `"Personal Tax"`). Allows context to stay cleanly separated between different endeavors.
-   - **Relationships:** Belongs to one `User` (`user_id`). Can have many `Session`s, `Conversation`s, and project-scoped `Memory` entries.
-
-3. **`Session`**
-   - **Responsibility:** Represents a single working interaction window with an AI platform or coding agent (e.g., a 2-hour coding session in Claude or a ChatGPT thread). Tracks `clientPlatform` (e.g., `CHATGPT`, `GEMINI`, `CLAUDE`, `AGENT`), `status` (`ACTIVE`, `CLOSED`), `startedAt`, and `endedAt`.
-   - **Relationships:** Belongs to one `User` (`user_id`). Optionally belongs to one `Project` (`project_id`, nullable for general non-project chats). Can host one or more `Conversation`s and session-scoped `Memory` entries.
-
-4. **`Conversation`**
-   - **Responsibility:** Represents an ordered dialogue thread (`title`, `externalThreadId` for mapping back to a platform's native chat ID if available).
-   - **Relationships:** Belongs to one `User` (`user_id`), optionally linked to a `Project` (`project_id`) and/or a `Session` (`session_id`). Contains many `Message`s.
-
-5. **`Message`**
-   - **Responsibility:** Represents an individual turn inside a conversation (`role`: `USER` | `ASSISTANT` | `SYSTEM` | `TOOL`, `content`, `sequenceNumber`, `tokenCount` optional, `createdAt`).
-   - **Relationships:** Belongs to one `Conversation` (`conversation_id`). Ordered strictly by `sequenceNumber` (and `createdAt`).
-
-6. **`Memory`**
-   - **Responsibility:** Represents distilled, reusable knowledge (facts, decisions, user preferences, constraints, summaries) that outlives a single prompt.
-   - **Scoping:** Uses a `scope` enum (`GLOBAL`, `PROJECT`, `SESSION`):
-     - `GLOBAL`: `user_id` set; `project_id` and `session_id` null.
-     - `PROJECT`: `user_id` and `project_id` set; `session_id` null.
-     - `SESSION`: `user_id` and `session_id` set (`project_id` optional/inherited).
-   - **Attributes:** `key`/`title`, `content`, `category` (e.g., `PREFERENCE`, `DECISION`, `FACT`, `TASK`), `tags`, `importance` (1–5), `active` (soft-delete/archival flag), `sourceConversationId` (optional provenance).
-
-### Entity-Relationship Diagram
-
-```mermaid
-erDiagram
-    USER ||--o{ PROJECT : owns
-    USER ||--o{ SESSION : starts
-    USER ||--o{ CONVERSATION : owns
-    USER ||--o{ MEMORY : owns
-
-    PROJECT ||--o{ SESSION : scopes
-    PROJECT ||--o{ CONVERSATION : groups
-    PROJECT ||--o{ MEMORY : stores
-
-    SESSION ||--o{ CONVERSATION : contains
-    SESSION ||--o{ MEMORY : scopes
-
-    CONVERSATION ||--o{ MESSAGE : has
-    CONVERSATION ||--o{ MEMORY : "optionally_sources"
-
-    USER {
-        string id PK
-        string username
-        string email
-        string apiKeyHash
-        timestamp createdAt
-    }
-    PROJECT {
-        string id PK
-        string userId FK
-        string name
-        string description
-        boolean archived
-        timestamp createdAt
-    }
-    SESSION {
-        string id PK
-        string userId FK
-        string projectId FK
-        string clientPlatform
-        string status
-        timestamp startedAt
-        timestamp endedAt
-    }
-    CONVERSATION {
-        string id PK
-        string userId FK
-        string projectId FK
-        string sessionId FK
-        string title
-        string externalThreadId
-        timestamp createdAt
-    }
-    MESSAGE {
-        string id PK
-        string conversationId FK
-        string role
-        text content
-        int sequenceNumber
-        timestamp createdAt
-    }
-    MEMORY {
-        string id PK
-        string userId FK
-        string projectId FK
-        string sessionId FK
-        string sourceConversationId FK
-        string scope
-        string category
-        string title
-        text content
-        string tags
-        int importance
-        boolean active
-        timestamp createdAt
-        timestamp updatedAt
-    }
-```
-
-> **Design Note:** Using UUID strings (`CHAR(36)` / `TEXT`) as primary keys simplifies SQLite compatibility and avoids auto-increment contention across future integrations.
+1. `ApiKeyAuthFilter` intercepts `/api/v1/**` (exempting only `GET /api/v1/health` and `POST /api/v1/users`).
+2. Extracts the key from `X-API-Key` or `Authorization: Bearer <key>`, hashes it with SHA-256 (`ApiKeyHasher`), and validates active status and `expiresAt`.
+3. Attaches `UserPrincipal` to the servlet request attribute (`omnimemory.authenticatedUser`).
+4. `RateLimitFilter` enforces per-user sliding-window limits (`omnimemory.rate-limit.requests-per-minute`, default `60`).
+5. **REST controllers** inject `UserPrincipal` via `@CurrentUser` (`CurrentUserArgumentResolver`).
+6. **MCP requests** copy `UserPrincipal` into `McpTransportContext` (`McpContextConfig`), and `OmniMemoryMcpTools` resolves `userId` exclusively from `McpTransportContext`—never from tool arguments.
 
 ---
 
-## 8. REST API Design
+## 6. Database & Production Configuration
 
-All endpoints are prefixed with `/api/v1`, accept/return `application/json`, and require authentication (except health/registration if enabled). Errors follow RFC 7807 (`ProblemDetail`).
-
-### Health
-- `GET /api/v1/health` — Liveness check.
-
-### Projects
-- `POST /api/v1/projects` — Create a project.
-- `GET /api/v1/projects` — List authenticated user's projects (filterable by `archived`).
-- `GET /api/v1/projects/{projectId}` — Get project details.
-- `PATCH /api/v1/projects/{projectId}` — Update name/description/archive status.
-
-### Sessions
-- `POST /api/v1/sessions` — Start a new session (optional `projectId`, `clientPlatform`).
-- `GET /api/v1/sessions` — List user's sessions (filterable by `projectId`, `status`).
-- `GET /api/v1/sessions/{sessionId}` — Get session details.
-- `POST /api/v1/sessions/{sessionId}/close` — Mark session as `CLOSED` and set `endedAt`.
-
-### Conversations & Messages
-- `POST /api/v1/conversations` — Create a conversation (optional `projectId`, `sessionId`, `title`).
-- `GET /api/v1/conversations` — List conversations (filterable by `projectId`, `sessionId`).
-- `GET /api/v1/conversations/{conversationId}` — Get conversation metadata.
-- `POST /api/v1/conversations/{conversationId}/messages` — Append a message (`role`, `content`).
-- `GET /api/v1/conversations/{conversationId}/messages` — List messages in order (paginated).
-
-### Memories & Context Assembly
-- `POST /api/v1/memories` — Store a new memory (`scope`, `projectId`, `sessionId`, `category`, `title`, `content`, `tags`, `importance`).
-- `GET /api/v1/memories` — Search/filter memories (`scope`, `projectId`, `sessionId`, `category`, `query`, `active`).
-- `GET /api/v1/memories/{memoryId}` — Get a single memory.
-- `PATCH /api/v1/memories/{memoryId}` — Update memory content, importance, tags, or `active` flag.
-- `DELETE /api/v1/memories/{memoryId}` — Soft-deactivate or delete memory.
-- `GET /api/v1/context` — **Context Retrieval Endpoint:** Accepts `projectId`, `sessionId`, and optional `query` / `limit`; returns prioritized `GLOBAL` + `PROJECT` + `SESSION` memories and recent conversation messages formatted for AI consumption.
+- **SQLite Configuration (`application.yml`):** WAL journal mode, `busy_timeout=5000`, `foreign_keys=ON`, Hikari `maximum-pool-size: 1` to serialize writes cleanly.
+- **Production Profile (`application-prod.yml`):**
+  - Environment variables: `OMNIMEMORY_DB_PATH`, `PORT`, `RATE_LIMIT_RPM`, `CONTEXT_MAX_CHARS`, `SWAGGER_ENABLED` (`false`), `OPENAPI_ENABLED` (`false`).
+  - Graceful shutdown (`server.shutdown: graceful`) and suppressed error stack traces/messages (`server.error.include-stacktrace: never`, `include-message: never`).
+- **Deployment:** Executable fat JAR (`target/omnimemory-ai-0.1.0-SNAPSHOT.jar`), multi-stage `Dockerfile` (non-root `omnimemory` user, `/data` volume), and `docker-compose.yml`.
 
 ---
 
-## 9. Application Package Structure
+## 7. Related Documentation
 
-A package-by-feature (modular) layout under `com.omnimemory`:
-
-```text
-src/
-├── main/
-│   ├── java/com/omnimemory/
-│   │   ├── OmniMemoryApplication.java
-│   │   ├── common/
-│   │   │   ├── config/          (SQLite/JPA config, Jackson, OpenAPI)
-│   │   │   ├── exception/       (Domain exceptions, GlobalExceptionHandler)
-│   │   │   └── model/           (BaseEntity / auditing fields)
-│   │   ├── auth/
-│   │   │   ├── ApiKeyAuthFilter.java
-│   │   │   ├── SecurityConfig.java
-│   │   │   └── UserPrincipal.java
-│   │   ├── user/
-│   │   │   ├── User.java
-│   │   │   ├── UserRepository.java
-│   │   │   └── UserService.java
-│   │   ├── project/
-│   │   │   ├── Project.java
-│   │   │   ├── ProjectRepository.java
-│   │   │   ├── ProjectService.java
-│   │   │   ├── ProjectController.java
-│   │   │   └── dto/
-│   │   ├── session/
-│   │   │   ├── Session.java
-│   │   │   ├── SessionStatus.java
-│   │   │   ├── SessionRepository.java
-│   │   │   ├── SessionService.java
-│   │   │   ├── SessionController.java
-│   │   │   └── dto/
-│   │   ├── conversation/
-│   │   │   ├── Conversation.java
-│   │   │   ├── Message.java
-│   │   │   ├── MessageRole.java
-│   │   │   ├── ConversationRepository.java
-│   │   │   ├── MessageRepository.java
-│   │   │   ├── ConversationService.java
-│   │   │   ├── ConversationController.java
-│   │   │   └── dto/
-│   │   └── memory/
-│   │       ├── Memory.java
-│   │       ├── MemoryScope.java
-│   │       ├── MemoryCategory.java
-│   │       ├── MemoryRepository.java
-│   │       ├── MemoryService.java
-│   │       ├── ContextService.java
-│   │       ├── MemoryController.java
-│   │       └── dto/
-│   └── resources/
-│       └── application.yml
-└── test/
-    └── java/com/omnimemory/
-        ├── project/
-        ├── session/
-        ├── conversation/
-        ├── memory/
-        └── integration/
-```
-
----
-
-## 10. Security and Data Isolation Approach
-
-1. **Authentication:**
-   - Every `/api/v1/**` endpoint (except `/api/v1/health`) requires a valid credential (e.g., `X-API-Key` header or `Authorization: Bearer <token>`).
-   - Raw API keys are never stored in SQLite; only a cryptographic hash (e.g., SHA-256 / Argon2 or BCrypt) is persisted on `User.apiKeyHash`.
-2. **Strict Tenant / User Isolation:**
-   - Every repository query for `Project`, `Session`, `Conversation`, `Message`, and `Memory` filters by `userId` derived from the authenticated `UserPrincipal`—never from a client-supplied `userId` field.
-   - Cross-entity links (e.g., creating a `Session` under a `projectId`, or a `Memory` under a `sessionId`) must verify that the referenced `Project` or `Session` belongs to the same authenticated `User`.
-   - Unauthorized access attempts to another user's resource ID return `404 Not Found` (or `403 Forbidden`) consistently without leaking resource existence.
-3. **Input Validation & Safe Defaults:**
-   - Jakarta Bean Validation (`@NotBlank`, `@Size`, `@Min`, `@Max`) on all request DTOs.
-   - Parameterized JPA/JPQL queries only (no string-concatenated SQL).
-
----
-
-## 11. Testing Strategy
-
-1. **Unit Tests (JUnit 5 + Mockito):**
-   - Test all service-layer business logic (`ProjectService`, `SessionService`, `ConversationService`, `MemoryService`, `ContextService`) by mocking repositories.
-   - Verify ownership checks, state transitions (e.g., closing a session), scope validation (`GLOBAL` vs `PROJECT` vs `SESSION`), and edge cases.
-2. **Web Layer Slice Tests (`@WebMvcTest`):**
-   - Verify HTTP status codes, JSON serialization/deserialization, Bean Validation errors, and auth filter behavior.
-3. **Persistence & Integration Tests (`@DataJpaTest` / `@SpringBootTest`):**
-   - Run against an isolated temporary SQLite test database (configured via `application-test.yml`) to verify real Hibernate mappings, foreign keys, query filters, and end-to-end REST flows.
-
----
-
-## 12. Future Integration Strategy
-
-To support ChatGPT, Gemini, Claude, coding agents, and **future MCP** without rewriting core logic:
-
-1. **Internal Service Ports:**
-   - Core capabilities (`MemoryService`, `ConversationService`, `ContextService`, `SessionService`) act as the stable internal API of the monolith.
-2. **Client Adapters (Future Phase):**
-   - **REST / Webhook Adapters** or **CLI / SDK wrappers** can translate platform-specific formats (e.g., OpenAI/ChatGPT custom GPT actions, Gemini extensions, IDE agent hooks) into calls to `ContextService` and `ConversationService`.
-3. **Future MCP Integration Seam:**
-   - When MCP is added later, an `mcp` module can expose `MemoryService` and `ContextService` methods as MCP Tools (`store_memory`, `search_memory`, `get_context`) and Resources (`omnimemory://projects/{id}/context`)—reusing 100% of the existing service, security, and persistence layers.
-4. **Future Retrieval Upgrade Seam:**
-   - `ContextService` can depend on a `MemoryRetriever` interface. The MVP implements `KeywordSqlMemoryRetriever` using SQLite queries; a later phase can add a hybrid/vector retriever behind the same interface without changing controllers.
-
----
-
-## 13. Development Milestones
-
-1. **Milestone 1 — Project Scaffolding & Baseline Config**
-   - Add `.gitignore`, Maven `pom.xml` (Java 25, Spring Boot, SQLite JDBC + Hibernate dialect, JUnit 5, Mockito), `OmniMemoryApplication`, `application.yml`, and `/api/v1/health`.
-2. **Milestone 2 — Core Domain Entities & Persistence**
-   - Implement `User`, `Project`, `Session`, `Conversation`, `Message`, and `Memory` JPA entities and Spring Data repositories, verified with `@DataJpaTest` on SQLite.
-3. **Milestone 3 — Authentication & User Isolation**
-   - Implement API key authentication filter, `UserPrincipal`, and user-scoped service guards.
-4. **Milestone 4 — Core REST APIs**
-   - Implement `Project`, `Session`, `Conversation`/`Message`, and `Memory` controllers, services, DTOs, and global error handling (`ProblemDetail`).
-5. **Milestone 5 — Context Assembly & Search**
-   - Implement `ContextService` and `/api/v1/context` combining `GLOBAL`, `PROJECT`, and `SESSION` memories with recent messages.
-6. **Milestone 6 — End-to-End Verification & Documentation**
-   - Full integration test suite, API documentation (OpenAPI/Swagger if desired), and usage examples for AI clients.
+- [MCP Server Architecture](MCP_SERVER_ARCHITECTURE.md)
+- [API Reference](API_REFERENCE.md)
+- [Security](SECURITY.md) & [Database](DATABASE.md)
+- [Deployment](DEPLOYMENT.md) & [Operations](OPERATIONS.md)
+- [Client Integration Guides](integrations/MCP_CLIENT_COMPATIBILITY.md)
