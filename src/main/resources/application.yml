@@ -11,6 +11,14 @@ spring:
     hibernate:
       ddl-auto: update
     open-in-view: false
+  ai:
+    mcp:
+      server:
+        name: omnimemory-ai
+        version: 0.1.0
+        protocol: STREAMABLE
+        streamable-http:
+          mcp-endpoint: /api/v1/mcp
 
 server:
   port: 8080

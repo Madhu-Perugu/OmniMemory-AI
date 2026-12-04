@@ -1,6 +1,7 @@
 package com.omnimemory.auth;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.omnimemory.mcp.McpAuthContext;
 import com.omnimemory.user.User;
 import com.omnimemory.user.UserRepository;
 import jakarta.servlet.FilterChain;
@@ -88,11 +89,7 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
                 }
                 apiKey.markUsed(now);
                 apiKeyRepository.save(apiKey);
-                User authenticated = apiKey.getUser();
-                request.setAttribute(
-                        AUTHENTICATED_USER_ATTR,
-                        new UserPrincipal(authenticated.getId(), authenticated.getUsername()));
-                filterChain.doFilter(request, response);
+                proceedAs(apiKey.getUser(), request, response, filterChain);
                 return;
             }
         }
@@ -105,11 +102,22 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
             return;
         }
 
-        User authenticated = legacyUser.get();
-        request.setAttribute(
-                AUTHENTICATED_USER_ATTR,
-                new UserPrincipal(authenticated.getId(), authenticated.getUsername()));
-        filterChain.doFilter(request, response);
+        proceedAs(legacyUser.get(), request, response, filterChain);
+    }
+
+    private void proceedAs(
+            User authenticated,
+            HttpServletRequest request,
+            HttpServletResponse response,
+            FilterChain filterChain) throws ServletException, IOException {
+        UserPrincipal principal = new UserPrincipal(authenticated.getId(), authenticated.getUsername());
+        request.setAttribute(AUTHENTICATED_USER_ATTR, principal);
+        McpAuthContext.set(principal);
+        try {
+            filterChain.doFilter(request, response);
+        } finally {
+            McpAuthContext.clear();
+        }
     }
 
     private Optional<String> extractApiKey(HttpServletRequest request) {

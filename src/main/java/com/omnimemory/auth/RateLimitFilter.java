@@ -50,7 +50,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
         String path = request.getRequestURI();
         boolean isRegistration = "/api/v1/users".equals(path) && HttpMethod.POST.matches(request.getMethod());
         boolean isKeyManagement = path.startsWith("/api/v1/auth/keys");
-        return !(isRegistration || isKeyManagement);
+        boolean isMcp = path.startsWith("/api/v1/mcp");
+        return !(isRegistration || isKeyManagement || isMcp);
     }
 
     @Override

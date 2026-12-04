@@ -9,6 +9,14 @@ spring:
     hibernate:
       ddl-auto: create-drop
     open-in-view: false
+  ai:
+    mcp:
+      server:
+        name: omnimemory-ai
+        version: 0.1.0
+        protocol: STREAMABLE
+        streamable-http:
+          mcp-endpoint: /api/v1/mcp
 
 omnimemory:
   rate-limit:
