@@ -1,20 +1,35 @@
-# OmniMemory-AI
+# OmniMemory AI
+
 **One memory. Every AI. Zero repeated explanations.**
 
-OmniMemory AI is a centralized, persistent, user-owned memory and conversation backend built with **Java 25**, **Spring Boot 3.5.7**, **Spring AI 1.1.8**, **Spring Data JPA**, and **SQLite**. It exposes a user-isolated REST API (`/api/v1`) and a **Model Context Protocol (MCP)** Streamable HTTP server (`/api/v1/mcp`) so AI platforms and coding agents can store, rank, and reuse context across projects and sessions.
+OmniMemory AI is an open-source-style, persistent, user-owned memory and conversation backend built with **Java 25**, **Spring Boot 3.5.7**, **Spring AI 1.1.8**, **Spring Data JPA**, and **SQLite**.
 
 ---
 
-## Key Capabilities
-- **Multi-Key API Authentication:** SHA-256 hashed keys (`X-API-Key` / `Bearer`), key issuance, rotation, revocation, expiration, `lastUsedAt` tracking, and per-user sliding-window rate limiting.
+## 1. What Is OmniMemory AI?
+
+OmniMemory AI gives AI tools and coding agents a shared, persistent memory layer backed by your own database. It exposes both a versioned **REST API (`/api/v1`)** and a **Model Context Protocol (MCP) Streamable HTTP server (`/api/v1/mcp`)**.
+
+## 2. The Problem It Solves
+
+Developers switch between AI coding assistants, chat tools, and fresh sessions constantly—and end up re-explaining their project stack, preferences, and architectural decisions every time. OmniMemory AI stores that context once, scopes it cleanly (`GLOBAL`, `PROJECT`, `SESSION`), and serves it back on demand.
+
+## 3. How It Works
+
+1. **Register & Authenticate:** Create a user account (`POST /api/v1/users`) to receive a one-time API key (`X-API-Key` or `Authorization: Bearer`).
+2. **Organize & Store:** Group work into projects, sessions, and conversations, and save reusable memories (`GLOBAL`, `PROJECT`, or `SESSION`).
+3. **Retrieve Ranked Context:** Query memories or assemble a character-budgeted context block (`SESSION > PROJECT > GLOBAL`, ordered by importance, confidence, recency, and keyword match).
+4. **Connect AI Clients:** Point REST scripts or MCP-compatible AI clients to the same backend without duplicating data.
+
+## 4. Main Capabilities
+
+- **Multi-Key API Authentication:** SHA-256 hashed keys, key issuance, rotation, revocation, expiration, `lastUsedAt` tracking, and per-user sliding-window rate limiting (`60/min` default).
 - **Strict User Data Isolation:** Every project, session, conversation, message, memory, and API key is scoped to the authenticated `UserPrincipal`.
-- **Intelligent Memory Lifecycle:** `GLOBAL`, `PROJECT`, and `SESSION` scopes, SHA-256 `contentHash` deduplication, same-title conflict detection & versioning, `expiresAt` expiration, message-level provenance, and soft deactivation.
-- **Ranked Context Assembly:** Explainable scoring (`SESSION` > `PROJECT` > `GLOBAL`, importance, confidence, recency, keyword match) within a configurable `maxChars` budget.
-- **MCP Streamable HTTP Server (`/api/v1/mcp`):** Exposes `search_memories`, `save_memory`, `get_context`, `list_memories`, `update_memory`, and `delete_memory` with `McpTransportContext` auth propagation.
+- **Intelligent Memory Lifecycle:** `GLOBAL`, `PROJECT`, and `SESSION` scopes, SHA-256 `contentHash` deduplication, same-title conflict detection & versioning, `expiresAt` expiration, and soft deactivation.
+- **Ranked Context Assembly:** Deterministic scoring within `omnimemory.context.max-chars` (default `8000`).
+- **MCP Streamable HTTP Server (`/api/v1/mcp`):** Six user-isolated tools using `McpTransportContext` (no `userId` parameter exposed to callers).
 
----
-
-## Architecture Overview
+## 5. Architecture Overview
 
 ```mermaid
 flowchart LR
@@ -27,100 +42,132 @@ flowchart LR
     Services --> DB[("SQLite (WAL, Pool Size 1)")]
 ```
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/MCP_SERVER_ARCHITECTURE.md](docs/MCP_SERVER_ARCHITECTURE.md) for full details.
+- **REST API vs MCP:** Use REST (`/api/v1/**`) for scripts, apps, and managing users/keys/projects/sessions/conversations; use MCP (`/api/v1/mcp`) so AI agents can call memory tools natively.
+- **Local vs Remote Deployment:** Run locally via `mvn spring-boot:run` or `java -jar ...` on `localhost:8080`, or deploy remotely behind a TLS reverse proxy using `--spring.profiles.active=prod` (see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
 
----
+## 6. Technology Stack
 
-## Prerequisites & Setup
-- **Java 25** (JDK 25+)
+- **Java 25** & **Apache Maven 3.9+**
+- **Spring Boot 3.5.7** (WebMVC, Validation, Data JPA)
+- **Spring AI 1.1.8** (`spring-ai-starter-mcp-server-webmvc`, MCP SDK `0.18.3`)
+- **Hibernate 6.6** + **SQLite JDBC** (WAL mode, Hikari pool size `1`)
+- **springdoc-openapi** (Swagger UI in dev; disabled by default in `prod`)
+- **JUnit 5**, **Mockito**, `MockMvc`
+
+## 7. Prerequisites
+
+- **Java 25 JDK**
 - **Apache Maven 3.9+**
-- Optional for production containerization: Docker & Docker Compose (`.env.example`, `Dockerfile`, `docker-compose.yml`)
+- **Git**
 
-## Build, Test, and Run
+## 8. Installation & Quickstart
+
 ```bash
-# Run full automated test suite (55 tests)
+git clone https://github.com/Madhu-Perugu/OmniMemory-AI.git
+cd OmniMemory-AI
 mvn clean test
-
-# Build executable JAR
-mvn clean package
-
-# Run locally (SQLite stored at ./omnimemory.db)
+mvn package
 mvn spring-boot:run
+```
 
-# Run packaged JAR with production profile
-java -jar target/omnimemory-ai-0.1.0-SNAPSHOT.jar --spring.profiles.active=prod --OMNIMEMORY_DB_PATH=./data/omnimemory.db
+Verify startup:
+- Health: `GET http://localhost:8080/api/v1/health` → `{"status":"UP","application":"omnimemory-ai",...}`
+- Full OS-specific setup: [docs/INSTALLATION.md](docs/INSTALLATION.md)
 
-# Run isolated end-to-end REST + MCP verification (Windows PowerShell)
+## 9. API Authentication
+
+- `GET /api/v1/health` and `POST /api/v1/users` are public.
+- All other `/api/v1/**` endpoints (including `/api/v1/mcp`) require `X-API-Key: <YOUR_API_KEY>` or `Authorization: Bearer <YOUR_API_KEY>`.
+- Keys are stored as SHA-256 hashes only; manage keys via `/api/v1/auth/keys`.
+
+## 10. First Memory Save & Retrieval Example
+
+1. Register (`POST /api/v1/users`):
+   ```bash
+   curl -X POST http://localhost:8080/api/v1/users \
+     -H "Content-Type: application/json" \
+     -d '{"username":"devuser","email":"devuser@example.com"}'
+   ```
+2. Save a global memory (`POST /api/v1/memories`):
+   ```bash
+   curl -X POST http://localhost:8080/api/v1/memories \
+     -H "X-API-Key: <YOUR_API_KEY>" \
+     -H "Content-Type: application/json" \
+     -d '{"scope":"GLOBAL","category":"PREFERENCE","title":"Code style","content":"Prefer concise Java 25 examples.","importance":4}'
+   ```
+3. Search (`GET /api/v1/memories?query=Java`) or assemble context (`GET /api/v1/context?query=Java`).
+
+See [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) for the complete PowerShell and cURL walkthrough.
+
+## 11. MCP Integration & Available Tools
+
+Connect MCP clients to `http://localhost:8080/api/v1/mcp` with `X-API-Key: <YOUR_API_KEY>`.
+
+| Tool | Purpose |
+| :--- | :--- |
+| `save_memory` | Store a `GLOBAL`, `PROJECT`, or `SESSION` memory with deduplication & versioning |
+| `search_memories` | Search active memories by query, scope, project, session, or category |
+| `get_context` | Assemble ranked context (`SESSION > PROJECT > GLOBAL`) within `maxChars` |
+| `list_memories` | List active memories with bounded pagination |
+| `update_memory` | Update title, content, tags, importance, confidence, or expiration |
+| `delete_memory` | Soft-deactivate an owned memory (`active = false`) |
+
+See [docs/MCP_QUICKSTART.md](docs/MCP_QUICKSTART.md) for Cursor & Claude Desktop setup. *(Note: protocol and tools are verified; live Cursor and Claude Desktop GUI connections are **NOT YET VERIFIED**.)*
+
+## 12. API Documentation (Swagger UI)
+
+- **Dev mode:** `http://localhost:8080/swagger-ui/index.html` and `http://localhost:8080/v3/api-docs`
+- **Production (`prod` profile):** Disabled by default (`SWAGGER_ENABLED=false`, `OPENAPI_ENABLED=false`).
+
+## 13. Configuration
+
+- Default config: `src/main/resources/application.yml` (`server.port: 8080`, `jdbc:sqlite:omnimemory.db`, `requests-per-minute: 60`, `max-chars: 8000`).
+- Production config: `src/main/resources/application-prod.yml` using `PORT`, `OMNIMEMORY_DB_PATH`, `RATE_LIMIT_RPM`, `CONTEXT_MAX_CHARS`, `SWAGGER_ENABLED`, and `OPENAPI_ENABLED` (see [.env.example](.env.example)).
+
+## 14. Security Considerations
+
+- SHA-256 API-key hashing, `McpTransportContext` tenant isolation, parameterized JPA queries, `GlobalExceptionHandler` (`ProblemDetail` without stack traces), and per-user rate limiting.
+- Run behind HTTPS/TLS when exposed beyond `localhost`. See [docs/SECURITY.md](docs/SECURITY.md).
+
+## 15. Testing Instructions
+
+```bash
+mvn clean test
+mvn package
+```
+
+Isolated live REST + MCP verification (Windows PowerShell):
+```powershell
 powershell -ExecutionPolicy Bypass -File scripts/verify-mcp-e2e.ps1
 ```
 
-Verify liveness and docs:
-- Health: `GET http://localhost:8080/api/v1/health`
-- Swagger UI (dev only; disabled in `prod`): `http://localhost:8080/swagger-ui/index.html` (`GET /v3/api-docs`)
+## 16. Troubleshooting, Limitations & Roadmap
+
+- **Troubleshooting:** See [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+- **Current Limitations:** Keyword/recency/importance retrieval only (no vector DB), single-node SQLite (`maximum-pool-size: 1`), in-memory rate-limit buckets, in-memory pagination slicing in `list_memories`, and unverified live Cursor/Claude Desktop GUIs & Docker execution.
+- **Roadmap:** Direct `mcp-stdio` profile, `Pageable` DB pagination for `list_memories`, and optional semantic retrieval behind `MemoryRetriever`.
+
+## 17. License Status & Contributing
+
+- **License Status:** No open-source `LICENSE` file is currently included in this repository. Public visibility on GitHub does **not** automatically grant permission to reuse, modify, or redistribute the code without explicit permission from the repository owner.
+- **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
-## REST & MCP Quickstart
-1. **Register a user:** `POST /api/v1/users` (`{"username":"alice","email":"alice@example.com"}`) → save the one-time `apiKey`.
-2. **Create a project & session:** `POST /api/v1/projects`, then `POST /api/v1/sessions`.
-3. **Log conversations & messages:** `POST /api/v1/conversations` → `POST /api/v1/conversations/{id}/messages`.
-4. **Store & retrieve memories:** `POST /api/v1/memories` → `GET /api/v1/memories?query=...` → `GET /api/v1/context?sessionId=...`.
-5. **Connect via MCP (`/api/v1/mcp`):** Send `X-API-Key` and `Accept: application/json, text/event-stream`, call `initialize` to obtain `Mcp-Session-Id`, then `tools/list` and `tools/call`.
+## Documentation Navigation
 
-### MCP Tools (`/api/v1/mcp`)
-| Tool | Purpose |
-| :--- | :--- |
-| `save_memory` | Store a `GLOBAL`, `PROJECT`, or `SESSION` memory |
-| `search_memories` | Search active memories by query, scope, project, or category |
-| `get_context` | Assemble ranked context (`SESSION > PROJECT > GLOBAL`) within budget |
-| `list_memories` | List active memories with bounded pagination |
-| `update_memory` | Update content, title, tags, importance, or expiration |
-| `delete_memory` | Soft-deactivate an owned memory (`active = false`) |
-
----
-
-## Client Integration Snippets (GUI Clients NOT YET VERIFIED)
-
-- **Claude Desktop** (via `npx mcp-remote` STDIO bridge; see [docs/integrations/CLAUDE.md](docs/integrations/CLAUDE.md)):
-  ```json
-  {
-    "mcpServers": {
-      "omnimemory-ai": {
-        "command": "npx",
-        "args": ["-y", "mcp-remote", "http://localhost:8080/api/v1/mcp", "--header", "X-API-Key: ${OMNIMEMORY_API_KEY}"],
-        "env": { "OMNIMEMORY_API_KEY": "<YOUR_OMNIMEMORY_API_KEY>" }
-      }
-    }
-  }
-  ```
-- **Cursor** (Streamable HTTP in `.cursor/mcp.json` or `~/.cursor/mcp.json`; see [docs/integrations/CURSOR.md](docs/integrations/CURSOR.md)):
-  ```json
-  {
-    "mcpServers": {
-      "omnimemory-ai": {
-        "url": "http://localhost:8080/api/v1/mcp",
-        "headers": { "X-API-Key": "<YOUR_OMNIMEMORY_API_KEY>" }
-      }
-    }
-  }
-  ```
-
----
-
-## Documentation
-- Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) & [docs/MCP_SERVER_ARCHITECTURE.md](docs/MCP_SERVER_ARCHITECTURE.md)
-- API Reference: [docs/API_REFERENCE.md](docs/API_REFERENCE.md)
-- Client Integration Guides: [docs/integrations/CLAUDE.md](docs/integrations/CLAUDE.md), [docs/integrations/CURSOR.md](docs/integrations/CURSOR.md), [docs/integrations/MCP_CLIENT_COMPATIBILITY.md](docs/integrations/MCP_CLIENT_COMPATIBILITY.md)
-- Security & Database: [docs/SECURITY.md](docs/SECURITY.md), [docs/DATABASE.md](docs/DATABASE.md)
-- Deployment & Operations: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [docs/OPERATIONS.md](docs/OPERATIONS.md)
-- Release & Audits: [docs/RELEASE_NOTES_v1.0.0.md](docs/RELEASE_NOTES_v1.0.0.md), [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md), [docs/PROJECT_COMPLETION_REPORT.md](docs/PROJECT_COMPLETION_REPORT.md)
-
----
-
-## Troubleshooting & Known Limitations
-- **401 Unauthorized on `/api/v1/mcp` or `/api/v1/**`:** Verify `X-API-Key: <key>` (or `Authorization: Bearer <key>`) is sent and not expired/revoked.
-- **404 on `/swagger-ui/index.html` in `prod`:** Intentional; `application-prod.yml` disables Swagger/OpenAPI by default (`SWAGGER_ENABLED=false`).
-- **Keyword Retrieval Only:** Deterministic keyword/importance/recency ranking is used in `v1.0.0`; semantic/vector retrieval is a future enhancement behind `MemoryRetriever`.
-- **Single-Node SQLite:** Serialized Hikari pool (`maximum-pool-size: 1`) + WAL mode; suitable for single-node deployments.
-- **External GUI Clients & Docker Not Verified Locally:** Claude Desktop, Cursor, and Docker were not installed in the release build environment; live GUI and container smoke tests remain pending manual verification.
-- **STDIO Transport Deferred:** Direct `mcp-stdio` Spring profile is planned for a future phase; use `npx mcp-remote` for STDIO-only clients.
+- [Installation Guide](docs/INSTALLATION.md)
+- [Getting Started Guide](docs/GETTING_STARTED.md)
+- [MCP Quickstart](docs/MCP_QUICKSTART.md)
+- [API Reference](docs/API_REFERENCE.md)
+- [System Architecture](docs/ARCHITECTURE.md)
+- [MCP Server Architecture](docs/MCP_SERVER_ARCHITECTURE.md)
+- [Deployment Guide](docs/DEPLOYMENT.md)
+- [Operations Guide](docs/OPERATIONS.md)
+- [Security Architecture](docs/SECURITY.md)
+- [Database Guide](docs/DATABASE.md)
+- [Troubleshooting Guide](docs/TROUBLESHOOTING.md)
+- [Contributing Guide](CONTRIBUTING.md)
+- [Release Notes (v1.0.0)](docs/RELEASE_NOTES_v1.0.0.md)
+- [Release Checklist](docs/RELEASE_CHECKLIST.md)
+- [Project Completion Report](docs/PROJECT_COMPLETION_REPORT.md)

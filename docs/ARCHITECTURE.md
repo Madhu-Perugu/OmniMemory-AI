@@ -114,7 +114,25 @@ flowchart TD
 
 ---
 
-## 7. Related Documentation
+## 7. Implementation Status Boundaries
+
+### Implemented (`v1.0.0`)
+- REST API (`/api/v1/**`) for users, API keys, projects, sessions, conversations, messages, memories, and context assembly.
+- MCP Streamable HTTP server (`/api/v1/mcp`) with six tools (`save_memory`, `search_memories`, `get_context`, `list_memories`, `update_memory`, `delete_memory`).
+- SHA-256 API-key authentication, key rotation/revocation/expiration, sliding-window rate limiting, and `McpTransportContext` user isolation.
+- SQLite persistence (WAL mode, single-writer Hikari pool) and `prod` profile configuration (`application-prod.yml`, `Dockerfile`, `docker-compose.yml`).
+
+### Deferred
+- **Direct STDIO MCP Transport (`mcp-stdio`):** Deferred; STDIO-only clients such as Claude Desktop currently connect via `npx mcp-remote`.
+- **Database-Level Pagination (`Pageable`):** `list_memories` currently slices active user memories in memory using overflow-safe `long` offset arithmetic.
+
+### Future Possibilities
+- Semantic/vector retrieval behind the `MemoryRetriever` interface.
+- Multi-node database and distributed rate-limiting backend beyond single-node SQLite.
+
+---
+
+## 8. Related Documentation
 
 - [MCP Server Architecture](MCP_SERVER_ARCHITECTURE.md)
 - [API Reference](API_REFERENCE.md)
