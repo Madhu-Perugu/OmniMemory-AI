@@ -28,6 +28,7 @@ class RateLimitFilterTest {
         filter.doFilter(blockedReq, blockedRes, new MockFilterChain());
 
         assertThat(blockedRes.getStatus()).isEqualTo(429);
+        assertThat(blockedRes.getHeader("Retry-After")).isEqualTo("60");
         assertThat(blockedRes.getContentAsString()).contains("Rate limit exceeded");
     }
 
@@ -46,6 +47,7 @@ class RateLimitFilterTest {
         MockHttpServletResponse res2 = new MockHttpServletResponse();
         filter.doFilter(req2, res2, new MockFilterChain());
         assertThat(res2.getStatus()).isEqualTo(429);
+        assertThat(res2.getHeader("Retry-After")).isEqualTo("60");
     }
 
     @Test

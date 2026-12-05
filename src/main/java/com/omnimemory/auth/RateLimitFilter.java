@@ -66,6 +66,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
                     HttpStatus.TOO_MANY_REQUESTS,
                     "Rate limit exceeded. Please retry later.");
             response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
+            response.setHeader("Retry-After", "60");
             response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
             objectMapper.writeValue(response.getWriter(), problem);
             return;
