@@ -147,9 +147,9 @@ powershell -ExecutionPolicy Bypass -File scripts/verify-mcp-e2e.ps1
 - **Current Limitations:** Keyword/recency/importance retrieval only (no vector DB), single-node SQLite (`maximum-pool-size: 1`), in-memory rate-limit buckets, in-memory pagination slicing in `list_memories`, and unverified live Cursor/Claude Desktop GUIs & Docker execution.
 - **Roadmap:** Direct `mcp-stdio` profile, `Pageable` DB pagination for `list_memories`, and optional semantic retrieval behind `MemoryRetriever`.
 
-## 17. License Status & Contributing
+## 17. License & Contributing
 
-- **License Status:** No open-source `LICENSE` file is currently included in this repository. Public visibility on GitHub does **not** automatically grant permission to reuse, modify, or redistribute the code without explicit permission from the repository owner.
+- **License:** Licensed under the [MIT License](LICENSE).
 - **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
