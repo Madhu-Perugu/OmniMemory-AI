@@ -87,4 +87,19 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.id").value("u-1"))
                 .andExpect(jsonPath("$.username").value("alice"));
     }
+
+    @Test
+    void enforcesRegistrationTokenWhenConfigured() {
+        UserController guarded = new UserController(userService, "secret-token");
+        com.omnimemory.user.dto.RegisterUserRequest req =
+                new com.omnimemory.user.dto.RegisterUserRequest("alice", "alice@example.com");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> guarded.register("wrong", req))
+                .isInstanceOf(com.omnimemory.common.exception.UnauthorizedException.class);
+
+        when(userService.register(req)).thenReturn(new RegisterUserResponse(
+                "u-1", "alice", "alice@example.com", "omni_secret", Instant.now()));
+        RegisterUserResponse ok = guarded.register("secret-token", req);
+        org.assertj.core.api.Assertions.assertThat(ok.id()).isEqualTo("u-1");
+    }
 }
