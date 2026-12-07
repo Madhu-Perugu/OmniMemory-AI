@@ -33,6 +33,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.mcp.McpToolUtils;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 
 @ExtendWith(MockitoExtension.class)
 class OmniMemoryMcpToolsTest {
@@ -91,8 +93,8 @@ class OmniMemoryMcpToolsTest {
     @Test
     void listMemoriesPaginatesResults() {
         ToolContext ctx = authToolContext("u-1", "alice");
-        when(memoryService.search("u-1", MemoryScope.GLOBAL, null, null, null, null, true))
-                .thenReturn(List.of(sampleMemory("m-1", "A"), sampleMemory("m-2", "B"), sampleMemory("m-3", "C")));
+        when(memoryService.listPaged("u-1", MemoryScope.GLOBAL, null, null, true, 1, 2))
+                .thenReturn(new PageImpl<>(List.of(sampleMemory("m-3", "C")), PageRequest.of(1, 2), 3));
 
         ListMemoriesResult result = tools.listMemories(MemoryScope.GLOBAL, null, null, true, 1, 2, ctx);
         assertThat(result.total()).isEqualTo(3);
@@ -102,15 +104,15 @@ class OmniMemoryMcpToolsTest {
     @Test
     void listMemoriesHandlesEmptyResultsAndPageBeyondEnd() {
         ToolContext ctx = authToolContext("u-1", "alice");
-        when(memoryService.search("u-1", null, null, null, null, null, true))
-                .thenReturn(List.of());
+        when(memoryService.listPaged("u-1", null, null, null, true, 0, 20))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
 
         ListMemoriesResult empty = tools.listMemories(null, null, null, true, 0, 20, ctx);
         assertThat(empty.memories()).isEmpty();
         assertThat(empty.total()).isZero();
 
-        when(memoryService.search("u-1", null, null, null, null, null, true))
-                .thenReturn(List.of(sampleMemory("m-1", "A"), sampleMemory("m-2", "B")));
+        when(memoryService.listPaged("u-1", null, null, null, true, 5, 10))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(5, 10), 2));
 
         ListMemoriesResult beyond = tools.listMemories(null, null, null, true, 5, 10, ctx);
         assertThat(beyond.memories()).isEmpty();
@@ -120,8 +122,8 @@ class OmniMemoryMcpToolsTest {
     @Test
     void listMemoriesHandlesIntegerMaxPageWithoutOverflow() {
         ToolContext ctx = authToolContext("u-1", "alice");
-        when(memoryService.search("u-1", null, null, null, null, null, true))
-                .thenReturn(List.of(sampleMemory("m-1", "A"), sampleMemory("m-2", "B")));
+        when(memoryService.listPaged("u-1", null, null, null, true, Integer.MAX_VALUE, 100))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(Integer.MAX_VALUE, 100), 2));
 
         ListMemoriesResult result = tools.listMemories(null, null, null, true, Integer.MAX_VALUE, 100, ctx);
         assertThat(result.memories()).isEmpty();
@@ -133,13 +135,17 @@ class OmniMemoryMcpToolsTest {
     @Test
     void listMemoriesClampsMinAndMaxPageSize() {
         ToolContext ctx = authToolContext("u-1", "alice");
-        when(memoryService.search("u-1", null, null, null, null, null, true))
-                .thenReturn(List.of(sampleMemory("m-1", "A"), sampleMemory("m-2", "B")));
+        when(memoryService.listPaged("u-1", null, null, null, true, 0, 1))
+                .thenReturn(new PageImpl<>(List.of(sampleMemory("m-1", "A")), PageRequest.of(0, 1), 2));
 
         ListMemoriesResult minSize = tools.listMemories(null, null, null, true, -3, 0, ctx);
         assertThat(minSize.page()).isZero();
         assertThat(minSize.size()).isEqualTo(1);
         assertThat(minSize.memories()).extracting(MemoryResponse::id).containsExactly("m-1");
+
+        when(memoryService.listPaged("u-1", null, null, null, true, 0, 100))
+                .thenReturn(new PageImpl<>(List.of(sampleMemory("m-1", "A"), sampleMemory("m-2", "B")),
+                        PageRequest.of(0, 100), 2));
 
         ListMemoriesResult maxSize = tools.listMemories(null, null, null, true, 0, 500, ctx);
         assertThat(maxSize.size()).isEqualTo(100);

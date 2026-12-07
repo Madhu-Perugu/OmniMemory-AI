@@ -19,6 +19,8 @@ springdoc:
     enabled: ${OPENAPI_ENABLED:false}
 
 omnimemory:
+  auth:
+    registration-token: ${OMNIMEMORY_REGISTRATION_TOKEN:}
   rate-limit:
     enabled: ${RATE_LIMIT_ENABLED:true}
     requests-per-minute: ${RATE_LIMIT_RPM:60}

@@ -139,14 +139,10 @@ public class OmniMemoryMcpTools {
         String userId = requireUserId(toolContext);
         int safePage = page != null ? Math.max(page, 0) : 0;
         int safeSize = size != null ? Math.min(Math.max(size, 1), 100) : 20;
-        List<MemoryResponse> all = memoryService.search(userId, scope, projectId, sessionId, null, null, active);
-        long offset = (long) safePage * safeSize;
-        if (offset >= all.size()) {
-            return new ListMemoriesResult(List.of(), safePage, safeSize, all.size());
-        }
-        int fromIndex = (int) offset;
-        int toIndex = (int) Math.min(offset + safeSize, (long) all.size());
-        return new ListMemoriesResult(all.subList(fromIndex, toIndex), safePage, safeSize, all.size());
+        org.springframework.data.domain.Page<MemoryResponse> result =
+                memoryService.listPaged(userId, scope, projectId, sessionId, active, safePage, safeSize);
+        return new ListMemoriesResult(
+                result.getContent(), safePage, safeSize, Math.toIntExact(result.getTotalElements()));
     }
 
     @Tool(

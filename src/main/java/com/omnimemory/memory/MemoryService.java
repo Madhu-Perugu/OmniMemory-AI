@@ -173,6 +173,31 @@ public class MemoryService {
     }
 
     @Transactional(readOnly = true)
+    public org.springframework.data.domain.Page<MemoryResponse> listPaged(
+            String userId,
+            MemoryScope scope,
+            String projectId,
+            String sessionId,
+            Boolean active,
+            int page,
+            int size) {
+        boolean targetActive = active == null || active;
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        String resolvedProjectId = hasText(projectId) ? projectId.trim() : null;
+        String resolvedSessionId = hasText(sessionId) ? sessionId.trim() : null;
+        return memoryRepository.findPaged(
+                        userId,
+                        targetActive,
+                        Instant.now(),
+                        scope,
+                        resolvedProjectId,
+                        resolvedSessionId,
+                        org.springframework.data.domain.PageRequest.of(safePage, safeSize))
+                .map(MemoryResponse::from);
+    }
+
+    @Transactional(readOnly = true)
     public MemoryResponse get(String userId, String memoryId) {
         return MemoryResponse.from(findOwnedMemory(userId, memoryId));
     }
