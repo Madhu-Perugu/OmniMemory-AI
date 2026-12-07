@@ -1,5 +1,8 @@
 package com.omnimemory.mcp;
 
+import com.omnimemory.auth.ApiKey;
+import com.omnimemory.auth.ApiKeyHasher;
+import com.omnimemory.auth.ApiKeyRepository;
 import com.omnimemory.auth.UserPrincipal;
 import com.omnimemory.common.exception.BadRequestException;
 import com.omnimemory.common.exception.UnauthorizedException;
@@ -11,6 +14,8 @@ import com.omnimemory.memory.dto.ContextResponse;
 import com.omnimemory.memory.dto.CreateMemoryRequest;
 import com.omnimemory.memory.dto.MemoryResponse;
 import com.omnimemory.memory.dto.UpdateMemoryRequest;
+import com.omnimemory.user.User;
+import com.omnimemory.user.UserRepository;
 import io.modelcontextprotocol.server.McpSyncServerExchange;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
@@ -19,6 +24,8 @@ import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.mcp.McpToolUtils;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
@@ -30,10 +37,32 @@ public class OmniMemoryMcpTools {
 
     private final MemoryService memoryService;
     private final ContextService contextService;
+    private final ApiKeyRepository apiKeyRepository;
+    private final UserRepository userRepository;
+    private final ApiKeyHasher apiKeyHasher;
+    private final boolean stdioEnabled;
+    private final String stdioApiKey;
 
     public OmniMemoryMcpTools(MemoryService memoryService, ContextService contextService) {
+        this(memoryService, contextService, null, null, null, false, "");
+    }
+
+    @Autowired
+    public OmniMemoryMcpTools(
+            MemoryService memoryService,
+            ContextService contextService,
+            ApiKeyRepository apiKeyRepository,
+            UserRepository userRepository,
+            ApiKeyHasher apiKeyHasher,
+            @Value("${spring.ai.mcp.server.stdio:false}") boolean stdioEnabled,
+            @Value("${omnimemory.mcp.stdio-api-key:${OMNIMEMORY_API_KEY:}}") String stdioApiKey) {
         this.memoryService = memoryService;
         this.contextService = contextService;
+        this.apiKeyRepository = apiKeyRepository;
+        this.userRepository = userRepository;
+        this.apiKeyHasher = apiKeyHasher;
+        this.stdioEnabled = stdioEnabled;
+        this.stdioApiKey = stdioApiKey != null ? stdioApiKey.trim() : "";
     }
 
     public record SearchMemoriesResult(List<MemoryResponse> memories, int totalReturned) {
@@ -196,7 +225,22 @@ public class OmniMemoryMcpTools {
                 .filter(UserPrincipal.class::isInstance)
                 .map(UserPrincipal.class::cast)
                 .map(UserPrincipal::userId)
-                .orElseThrow(() -> new UnauthorizedException("Authentication required"));
+                .orElseGet(this::resolveStdioUserId);
+    }
+
+    private String resolveStdioUserId() {
+        if (!stdioEnabled || stdioApiKey.isEmpty()
+                || apiKeyRepository == null || userRepository == null || apiKeyHasher == null) {
+            throw new UnauthorizedException("Authentication required");
+        }
+        String keyHash = apiKeyHasher.hash(stdioApiKey);
+        Instant now = Instant.now();
+        return apiKeyRepository.findActiveByKeyHash(keyHash)
+                .filter(key -> !key.isExpired(now))
+                .map(ApiKey::getUser)
+                .map(User::getId)
+                .or(() -> userRepository.findByApiKeyHashAndActiveTrue(keyHash).map(User::getId))
+                .orElseThrow(() -> new UnauthorizedException("Invalid API key"));
     }
 
     private String deriveTitle(String content) {

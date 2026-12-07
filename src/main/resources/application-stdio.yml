@@ -1,0 +1,14 @@
+spring:
+  main:
+    web-application-type: none
+    banner-mode: off
+  datasource:
+    url: jdbc:sqlite:${OMNIMEMORY_DB_PATH:omnimemory.db}
+  ai:
+    mcp:
+      server:
+        stdio: true
+
+logging:
+  level:
+    root: OFF

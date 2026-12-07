@@ -10,6 +10,7 @@ import java.util.Map;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.method.MethodToolCallbackProvider;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -23,6 +24,7 @@ public class McpServerConfig {
     public static final String USER_PRINCIPAL_KEY = "userPrincipal";
 
     @Bean
+    @ConditionalOnProperty(name = "spring.ai.mcp.server.stdio", havingValue = "false", matchIfMissing = true)
     public WebMvcStreamableServerTransportProvider webMvcStreamableServerTransportProvider(
             ObjectMapper objectMapper,
             McpServerStreamableHttpProperties properties) {
