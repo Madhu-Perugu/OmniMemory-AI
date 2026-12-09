@@ -16,7 +16,7 @@ All `/api/v1/**` endpoints **except** `GET /api/v1/health` and `POST /api/v1/use
 - `GET /api/v1/health` — Public liveness check → `200 OK` `{ "status": "UP", "service": "omnimemory-ai", "timestamp": "..." }`.
 
 ## 2. Users
-- `POST /api/v1/users` — Public registration (rate-limited: `60 req/min` default).
+- `POST /api/v1/users` — Public registration (rate-limited: `60 req/min` default; requires `X-Registration-Token` if `omnimemory.auth.registration-token` / `OMNIMEMORY_REGISTRATION_TOKEN` is configured).
   - Body: `{ "username": "alice", "email": "alice@example.com" }`
   - Returns `201 Created`: `{ "id", "username", "email", "apiKey", "createdAt" }` (`apiKey` shown once).
 - `GET /api/v1/users/me` — Authenticated user profile → `200 OK` `{ "id", "username", "email", "active", "createdAt" }`.
@@ -52,6 +52,8 @@ All `/api/v1/**` endpoints **except** `GET /api/v1/health` and `POST /api/v1/use
 - `GET /api/v1/memories/{memoryId}` → `200 OK`.
 - `PATCH /api/v1/memories/{memoryId}` — Updating `title`/`content` creates a new version and supersedes the prior record → `200 OK`.
 - `DELETE /api/v1/memories/{memoryId}` — Soft-deactivates (`active=false`) → `204 No Content`.
+- `GET /api/v1/memories/export?includeInactive=false` — Export owned memories as `{ "exportedAt", "count", "memories" }` → `200 OK`.
+- `POST /api/v1/memories/import` — Batch import `{ "memories": [ ... ] }` (up to 500 items per request) with deduplication → `201 Created` `{ "totalSubmitted", "imported", "deduplicated", "memories" }`.
 
 ## 8. Context Assembly (`/api/v1/context`)
 - `GET /api/v1/context?projectId=...&sessionId=...&query=...&memoryLimit=20&messageLimit=10&maxChars=8000` → `200 OK` (`ContextResponse` with ranked `memories`, `recentMessages`, `project`, `sourceIds`, `scopesIncluded`, `metadata`, `formattedContext`).

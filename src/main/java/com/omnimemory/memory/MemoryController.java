@@ -3,6 +3,9 @@ package com.omnimemory.memory;
 import com.omnimemory.auth.CurrentUser;
 import com.omnimemory.auth.UserPrincipal;
 import com.omnimemory.memory.dto.CreateMemoryRequest;
+import com.omnimemory.memory.dto.MemoryExportResponse;
+import com.omnimemory.memory.dto.MemoryImportRequest;
+import com.omnimemory.memory.dto.MemoryImportResponse;
 import com.omnimemory.memory.dto.MemoryResponse;
 import com.omnimemory.memory.dto.UpdateMemoryRequest;
 import jakarta.validation.Valid;
@@ -50,6 +53,21 @@ public class MemoryController {
             @RequestParam(required = false) String query,
             @RequestParam(required = false) Boolean active) {
         return memoryService.search(principal.userId(), scope, projectId, sessionId, category, query, active);
+    }
+
+    @GetMapping("/export")
+    public MemoryExportResponse exportMemories(
+            @CurrentUser UserPrincipal principal,
+            @RequestParam(defaultValue = "false") boolean includeInactive) {
+        return memoryService.exportMemories(principal.userId(), includeInactive);
+    }
+
+    @PostMapping("/import")
+    @ResponseStatus(HttpStatus.CREATED)
+    public MemoryImportResponse importMemories(
+            @CurrentUser UserPrincipal principal,
+            @Valid @RequestBody MemoryImportRequest request) {
+        return memoryService.importMemories(principal.userId(), request);
     }
 
     @GetMapping("/{memoryId}")

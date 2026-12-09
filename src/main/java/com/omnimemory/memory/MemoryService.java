@@ -7,6 +7,9 @@ import com.omnimemory.conversation.ConversationService;
 import com.omnimemory.conversation.Message;
 import com.omnimemory.conversation.MessageRepository;
 import com.omnimemory.memory.dto.CreateMemoryRequest;
+import com.omnimemory.memory.dto.MemoryExportResponse;
+import com.omnimemory.memory.dto.MemoryImportRequest;
+import com.omnimemory.memory.dto.MemoryImportResponse;
 import com.omnimemory.memory.dto.MemoryResponse;
 import com.omnimemory.memory.dto.UpdateMemoryRequest;
 import com.omnimemory.project.Project;
@@ -195,6 +198,36 @@ public class MemoryService {
                         resolvedSessionId,
                         org.springframework.data.domain.PageRequest.of(safePage, safeSize))
                 .map(MemoryResponse::from);
+    }
+
+    @Transactional(readOnly = true)
+    public MemoryExportResponse exportMemories(String userId, boolean includeInactive) {
+        List<Memory> entities = includeInactive
+                ? memoryRepository.findAllByUserIdOrderByImportanceDescUpdatedAtDesc(userId)
+                : memoryRepository.findAllByUserIdAndActiveTrueOrderByImportanceDescUpdatedAtDesc(userId);
+        Instant now = Instant.now();
+        List<MemoryResponse> items = entities.stream()
+                .filter(m -> includeInactive || !m.isExpired(now))
+                .map(MemoryResponse::from)
+                .toList();
+        return new MemoryExportResponse(now, items.size(), items);
+    }
+
+    @Transactional
+    public MemoryImportResponse importMemories(String userId, MemoryImportRequest request) {
+        List<MemoryResponse> results = new java.util.ArrayList<>(request.memories().size());
+        int imported = 0;
+        int deduplicated = 0;
+        for (CreateMemoryRequest item : request.memories()) {
+            MemoryResponse saved = create(userId, item);
+            results.add(saved);
+            if (saved.deduplicated()) {
+                deduplicated++;
+            } else {
+                imported++;
+            }
+        }
+        return new MemoryImportResponse(request.memories().size(), imported, deduplicated, results);
     }
 
     @Transactional(readOnly = true)

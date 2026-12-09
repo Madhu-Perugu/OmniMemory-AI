@@ -146,4 +146,31 @@ class MemoryServiceTest {
         memoryService.deactivate("u-1", "m-1");
         assertThat(memory.isActive()).isFalse();
     }
+
+    @Test
+    void exportsAndImportsMemoriesWithDeduplicationCount() {
+        User alice = new User("alice", "alice@example.com", "hash");
+        Memory existing = new Memory(alice, null, null, null, MemoryScope.GLOBAL,
+                MemoryCategory.PREFERENCE, "Style", "Keep it brief", null, 3);
+        ReflectionTestUtils.setField(existing, "id", "m-1");
+        when(memoryRepository.findAllByUserIdAndActiveTrueOrderByImportanceDescUpdatedAtDesc("u-1"))
+                .thenReturn(List.of(existing));
+
+        var exported = memoryService.exportMemories("u-1", false);
+        assertThat(exported.count()).isEqualTo(1);
+        assertThat(exported.memories().getFirst().id()).isEqualTo("m-1");
+
+        when(userService.findActiveUser("u-1")).thenReturn(alice);
+        when(memoryRepository.findAllByUserIdAndContentHashAndActiveTrue(org.mockito.ArgumentMatchers.eq("u-1"), any()))
+                .thenReturn(List.of(existing));
+
+        CreateMemoryRequest dupReq = new CreateMemoryRequest(
+                MemoryScope.GLOBAL, null, null, null,
+                MemoryCategory.PREFERENCE, "Style", "Keep it brief", null, 3);
+        var imported = memoryService.importMemories("u-1",
+                new com.omnimemory.memory.dto.MemoryImportRequest(List.of(dupReq)));
+        assertThat(imported.totalSubmitted()).isEqualTo(1);
+        assertThat(imported.imported()).isZero();
+        assertThat(imported.deduplicated()).isEqualTo(1);
+    }
 }
