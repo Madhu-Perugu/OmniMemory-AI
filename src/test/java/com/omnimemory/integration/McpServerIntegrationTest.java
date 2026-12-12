@@ -62,7 +62,7 @@ class McpServerIntegrationTest {
         String aliceSession = initializeMcp(aliceKey);
         String bobSession = initializeMcp(bobKey);
 
-        // 3. Verify all 6 tools are registered in tools/list
+        // 3. Verify all 10 tools are registered in tools/list
         MvcResult listToolsRes = callMcp(aliceKey, aliceSession, """
                 {"jsonrpc":"2.0","id":2,"method":"tools/list"}
                 """);
@@ -72,7 +72,11 @@ class McpServerIntegrationTest {
                 .contains("get_context")
                 .contains("list_memories")
                 .contains("update_memory")
-                .contains("delete_memory");
+                .contains("delete_memory")
+                .contains("list_projects")
+                .contains("create_project")
+                .contains("list_sessions")
+                .contains("get_memory_history");
 
         // 4. Exercise save_memory, search_memories, list_memories, get_context, update_memory for Alice
         MvcResult saveAlice = callMcp(aliceKey, aliceSession, """

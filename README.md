@@ -111,6 +111,10 @@ Connect MCP clients to `http://localhost:8080/api/v1/mcp` with `X-API-Key: <YOUR
 | `list_memories` | List active memories with bounded pagination |
 | `update_memory` | Update title, content, tags, importance, confidence, or expiration |
 | `delete_memory` | Soft-deactivate an owned memory (`active = false`) |
+| `list_projects` | List owned projects to discover `projectId` values |
+| `create_project` | Create a new user-owned project |
+| `list_sessions` | List owned sessions to discover `sessionId` values |
+| `get_memory_history` | Return chronological version history for a memory |
 
 See [docs/MCP_QUICKSTART.md](docs/MCP_QUICKSTART.md) for Cursor & Claude Desktop setup. *(Note: protocol and tools are verified; live Cursor and Claude Desktop GUI connections are **NOT YET VERIFIED**.)*
 

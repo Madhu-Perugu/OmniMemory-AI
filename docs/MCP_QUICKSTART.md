@@ -73,6 +73,10 @@ User identity is resolved from `McpTransportContext`—**no tool accepts a `user
 | `list_memories` | *(none)* | `scope`, `projectId`, `sessionId`, `active` (default `true`), `page` (default `0`), `size` (`1..100`, default `20`) | Lists user-owned memories with overflow-safe pagination |
 | `update_memory` | `memoryId` | `title`, `content`, `category`, `tags`, `importance`, `confidence`, `expiresAt`, `active` | Updates owned memory (creates new version if `title` or `content` changes) |
 | `delete_memory` | `memoryId` | *(none)* | Soft-deactivates owned memory (`active = false`) |
+| `list_projects` | *(none)* | `archived` | Lists owned projects so agents can discover `projectId` values |
+| `create_project` | `name` | `description` | Creates a new project owned by the authenticated user |
+| `list_sessions` | *(none)* | `projectId`, `status` (`ACTIVE`\|`CLOSED`) | Lists owned sessions so agents can discover `sessionId` values |
+| `get_memory_history` | `memoryId` | *(none)* | Returns chronological version lineage (oldest → newest) |
 
 ---
 

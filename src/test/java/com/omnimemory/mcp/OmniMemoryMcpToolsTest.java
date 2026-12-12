@@ -45,11 +45,17 @@ class OmniMemoryMcpToolsTest {
     @Mock
     private ContextService contextService;
 
+    @Mock
+    private com.omnimemory.project.ProjectService projectService;
+
+    @Mock
+    private com.omnimemory.session.SessionService sessionService;
+
     private OmniMemoryMcpTools tools;
 
     @BeforeEach
     void setUp() {
-        tools = new OmniMemoryMcpTools(memoryService, contextService);
+        tools = new OmniMemoryMcpTools(memoryService, contextService, projectService, sessionService);
     }
 
     @Test
@@ -175,6 +181,33 @@ class OmniMemoryMcpToolsTest {
         DeleteMemoryResult result = tools.deleteMemory("m-1", ctx);
         verify(memoryService).deactivate("u-1", "m-1");
         assertThat(result.deactivated()).isTrue();
+    }
+
+    @Test
+    void listsAndCreatesProjectsAndSessionsAndGetsHistory() {
+        ToolContext ctx = authToolContext("u-1", "alice");
+        Instant now = Instant.now();
+        com.omnimemory.project.dto.ProjectResponse proj =
+                new com.omnimemory.project.dto.ProjectResponse("p-1", "Omni", "desc", false, now, now);
+        when(projectService.list("u-1", false)).thenReturn(List.of(proj));
+        when(projectService.create(eq("u-1"), any())).thenReturn(proj);
+
+        assertThat(tools.listProjects(false, ctx).totalReturned()).isEqualTo(1);
+        assertThat(tools.createProject("Omni", "desc", ctx).id()).isEqualTo("p-1");
+
+        com.omnimemory.session.dto.SessionResponse sess =
+                new com.omnimemory.session.dto.SessionResponse(
+                        "s-1", "p-1", "cursor", com.omnimemory.session.SessionStatus.ACTIVE, now, null);
+        when(sessionService.list("u-1", "p-1", com.omnimemory.session.SessionStatus.ACTIVE))
+                .thenReturn(List.of(sess));
+        assertThat(tools.listSessions("p-1", com.omnimemory.session.SessionStatus.ACTIVE, ctx).totalReturned())
+                .isEqualTo(1);
+
+        when(memoryService.getHistory("u-1", "m-2"))
+                .thenReturn(List.of(sampleMemory("m-1", "V1"), sampleMemory("m-2", "V2")));
+        var history = tools.getMemoryHistory("m-2", ctx);
+        assertThat(history.totalVersions()).isEqualTo(2);
+        assertThat(history.versions()).extracting(MemoryResponse::id).containsExactly("m-1", "m-2");
     }
 
     private ToolContext authToolContext(String userId, String username) {

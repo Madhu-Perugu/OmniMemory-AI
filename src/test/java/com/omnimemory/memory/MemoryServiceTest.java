@@ -173,4 +173,24 @@ class MemoryServiceTest {
         assertThat(imported.imported()).isZero();
         assertThat(imported.deduplicated()).isEqualTo(1);
     }
+
+    @Test
+    void returnsChronologicalVersionHistory() {
+        User alice = new User("alice", "alice@example.com", "hash");
+        ReflectionTestUtils.setField(alice, "id", "u-1");
+        Memory v1 = new Memory(alice, null, null, null, MemoryScope.GLOBAL,
+                MemoryCategory.FACT, "Stack", "Java 21", null, 3);
+        ReflectionTestUtils.setField(v1, "id", "m-1");
+        v1.setSupersededById("m-2");
+        Memory v2 = new Memory(alice, null, null, null, MemoryScope.GLOBAL,
+                MemoryCategory.FACT, "Stack", "Java 25", null, 3);
+        ReflectionTestUtils.setField(v2, "id", "m-2");
+        v2.setPreviousVersion(v1);
+
+        when(memoryRepository.findByIdAndUserId("m-1", "u-1")).thenReturn(Optional.of(v1));
+        when(memoryRepository.findByIdAndUserId("m-2", "u-1")).thenReturn(Optional.of(v2));
+
+        List<MemoryResponse> history = memoryService.getHistory("u-1", "m-1");
+        assertThat(history).extracting(MemoryResponse::id).containsExactly("m-1", "m-2");
+    }
 }

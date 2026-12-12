@@ -14,6 +14,12 @@ import com.omnimemory.memory.dto.ContextResponse;
 import com.omnimemory.memory.dto.CreateMemoryRequest;
 import com.omnimemory.memory.dto.MemoryResponse;
 import com.omnimemory.memory.dto.UpdateMemoryRequest;
+import com.omnimemory.project.ProjectService;
+import com.omnimemory.project.dto.CreateProjectRequest;
+import com.omnimemory.project.dto.ProjectResponse;
+import com.omnimemory.session.SessionService;
+import com.omnimemory.session.SessionStatus;
+import com.omnimemory.session.dto.SessionResponse;
 import com.omnimemory.user.User;
 import com.omnimemory.user.UserRepository;
 import io.modelcontextprotocol.server.McpSyncServerExchange;
@@ -37,6 +43,8 @@ public class OmniMemoryMcpTools {
 
     private final MemoryService memoryService;
     private final ContextService contextService;
+    private final ProjectService projectService;
+    private final SessionService sessionService;
     private final ApiKeyRepository apiKeyRepository;
     private final UserRepository userRepository;
     private final ApiKeyHasher apiKeyHasher;
@@ -44,13 +52,23 @@ public class OmniMemoryMcpTools {
     private final String stdioApiKey;
 
     public OmniMemoryMcpTools(MemoryService memoryService, ContextService contextService) {
-        this(memoryService, contextService, null, null, null, false, "");
+        this(memoryService, contextService, null, null, null, null, null, false, "");
+    }
+
+    public OmniMemoryMcpTools(
+            MemoryService memoryService,
+            ContextService contextService,
+            ProjectService projectService,
+            SessionService sessionService) {
+        this(memoryService, contextService, projectService, sessionService, null, null, null, false, "");
     }
 
     @Autowired
     public OmniMemoryMcpTools(
             MemoryService memoryService,
             ContextService contextService,
+            ProjectService projectService,
+            SessionService sessionService,
             ApiKeyRepository apiKeyRepository,
             UserRepository userRepository,
             ApiKeyHasher apiKeyHasher,
@@ -58,6 +76,8 @@ public class OmniMemoryMcpTools {
             @Value("${omnimemory.mcp.stdio-api-key:${OMNIMEMORY_API_KEY:}}") String stdioApiKey) {
         this.memoryService = memoryService;
         this.contextService = contextService;
+        this.projectService = projectService;
+        this.sessionService = sessionService;
         this.apiKeyRepository = apiKeyRepository;
         this.userRepository = userRepository;
         this.apiKeyHasher = apiKeyHasher;
@@ -72,6 +92,15 @@ public class OmniMemoryMcpTools {
     }
 
     public record DeleteMemoryResult(String memoryId, boolean deactivated) {
+    }
+
+    public record ListProjectsResult(List<ProjectResponse> projects, int totalReturned) {
+    }
+
+    public record ListSessionsResult(List<SessionResponse> sessions, int totalReturned) {
+    }
+
+    public record MemoryHistoryResult(String memoryId, List<MemoryResponse> versions, int totalVersions) {
     }
 
     @Tool(
@@ -216,6 +245,57 @@ public class OmniMemoryMcpTools {
         }
         memoryService.deactivate(userId, memoryId);
         return new DeleteMemoryResult(memoryId, true);
+    }
+
+    @Tool(
+            name = "list_projects",
+            description = "List projects owned by the authenticated user so you can discover projectId values.")
+    public ListProjectsResult listProjects(
+            @ToolParam(required = false, description = "Optional filter by archived status") Boolean archived,
+            ToolContext toolContext) {
+        String userId = requireUserId(toolContext);
+        List<ProjectResponse> projects = projectService.list(userId, archived);
+        return new ListProjectsResult(projects, projects.size());
+    }
+
+    @Tool(
+            name = "create_project",
+            description = "Create a new project for the authenticated user.")
+    public ProjectResponse createProject(
+            @ToolParam(description = "Project name (1-120 characters)") String name,
+            @ToolParam(required = false, description = "Optional project description") String description,
+            ToolContext toolContext) {
+        String userId = requireUserId(toolContext);
+        if (name == null || name.isBlank()) {
+            throw new BadRequestException("name is required");
+        }
+        return projectService.create(userId, new CreateProjectRequest(name, description));
+    }
+
+    @Tool(
+            name = "list_sessions",
+            description = "List AI working sessions owned by the authenticated user to discover sessionId values.")
+    public ListSessionsResult listSessions(
+            @ToolParam(required = false, description = "Optional project ID filter") String projectId,
+            @ToolParam(required = false, description = "Optional status filter: ACTIVE or CLOSED") SessionStatus status,
+            ToolContext toolContext) {
+        String userId = requireUserId(toolContext);
+        List<SessionResponse> sessions = sessionService.list(userId, projectId, status);
+        return new ListSessionsResult(sessions, sessions.size());
+    }
+
+    @Tool(
+            name = "get_memory_history",
+            description = "Retrieve the chronological version history of an owned memory (oldest to newest).")
+    public MemoryHistoryResult getMemoryHistory(
+            @ToolParam(description = "ID of any version in the memory lineage") String memoryId,
+            ToolContext toolContext) {
+        String userId = requireUserId(toolContext);
+        if (memoryId == null || memoryId.isBlank()) {
+            throw new BadRequestException("memoryId is required");
+        }
+        List<MemoryResponse> versions = memoryService.getHistory(userId, memoryId);
+        return new MemoryHistoryResult(memoryId, versions, versions.size());
     }
 
     private String requireUserId(ToolContext toolContext) {

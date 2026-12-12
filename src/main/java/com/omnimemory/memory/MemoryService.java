@@ -235,6 +235,33 @@ public class MemoryService {
         return MemoryResponse.from(findOwnedMemory(userId, memoryId));
     }
 
+    @Transactional(readOnly = true)
+    public List<MemoryResponse> getHistory(String userId, String memoryId) {
+        Memory start = findOwnedMemory(userId, memoryId);
+        java.util.LinkedList<Memory> chain = new java.util.LinkedList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+
+        Memory cursor = start;
+        while (cursor != null && seen.size() < 50 && seen.add(cursor.getId())) {
+            chain.addFirst(cursor);
+            cursor = cursor.getPreviousVersion();
+            if (cursor != null && !userId.equals(cursor.getUser().getId())) {
+                break;
+            }
+        }
+
+        String nextId = start.getSupersededById();
+        while (nextId != null && seen.size() < 50 && seen.add(nextId)) {
+            Memory next = memoryRepository.findByIdAndUserId(nextId, userId).orElse(null);
+            if (next == null) {
+                break;
+            }
+            chain.addLast(next);
+            nextId = next.getSupersededById();
+        }
+        return chain.stream().map(MemoryResponse::from).toList();
+    }
+
     @Transactional
     public MemoryResponse update(String userId, String memoryId, UpdateMemoryRequest request) {
         Instant now = Instant.now();
