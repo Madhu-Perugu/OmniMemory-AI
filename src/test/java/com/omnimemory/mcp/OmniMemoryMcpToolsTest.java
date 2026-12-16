@@ -203,6 +203,15 @@ class OmniMemoryMcpToolsTest {
         assertThat(tools.listSessions("p-1", com.omnimemory.session.SessionStatus.ACTIVE, ctx).totalReturned())
                 .isEqualTo(1);
 
+        com.omnimemory.session.dto.SessionResponse closedSess =
+                new com.omnimemory.session.dto.SessionResponse(
+                        "s-1", "p-1", "cursor", com.omnimemory.session.SessionStatus.CLOSED, now, now);
+        when(sessionService.create(eq("u-1"), any())).thenReturn(sess);
+        when(sessionService.close("u-1", "s-1")).thenReturn(closedSess);
+        assertThat(tools.createSession("p-1", "cursor", ctx).id()).isEqualTo("s-1");
+        assertThat(tools.closeSession("s-1", ctx).status())
+                .isEqualTo(com.omnimemory.session.SessionStatus.CLOSED);
+
         when(memoryService.getHistory("u-1", "m-2"))
                 .thenReturn(List.of(sampleMemory("m-1", "V1"), sampleMemory("m-2", "V2")));
         var history = tools.getMemoryHistory("m-2", ctx);

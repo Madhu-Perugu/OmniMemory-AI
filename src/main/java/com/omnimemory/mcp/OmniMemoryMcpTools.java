@@ -19,6 +19,7 @@ import com.omnimemory.project.dto.CreateProjectRequest;
 import com.omnimemory.project.dto.ProjectResponse;
 import com.omnimemory.session.SessionService;
 import com.omnimemory.session.SessionStatus;
+import com.omnimemory.session.dto.CreateSessionRequest;
 import com.omnimemory.session.dto.SessionResponse;
 import com.omnimemory.user.User;
 import com.omnimemory.user.UserRepository;
@@ -282,6 +283,33 @@ public class OmniMemoryMcpTools {
         String userId = requireUserId(toolContext);
         List<SessionResponse> sessions = sessionService.list(userId, projectId, status);
         return new ListSessionsResult(sessions, sessions.size());
+    }
+
+    @Tool(
+            name = "create_session",
+            description = "Start a new AI working session for the authenticated user, optionally linked to a project.")
+    public SessionResponse createSession(
+            @ToolParam(required = false, description = "Optional project ID to associate with the session") String projectId,
+            @ToolParam(description = "Client platform identifier (e.g. cursor, claude-desktop)") String clientPlatform,
+            ToolContext toolContext) {
+        String userId = requireUserId(toolContext);
+        if (clientPlatform == null || clientPlatform.isBlank()) {
+            throw new BadRequestException("clientPlatform is required");
+        }
+        return sessionService.create(userId, new CreateSessionRequest(projectId, clientPlatform));
+    }
+
+    @Tool(
+            name = "close_session",
+            description = "Close an active AI working session owned by the authenticated user.")
+    public SessionResponse closeSession(
+            @ToolParam(description = "ID of the session to close") String sessionId,
+            ToolContext toolContext) {
+        String userId = requireUserId(toolContext);
+        if (sessionId == null || sessionId.isBlank()) {
+            throw new BadRequestException("sessionId is required");
+        }
+        return sessionService.close(userId, sessionId);
     }
 
     @Tool(
