@@ -50,7 +50,8 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
         if (!path.startsWith("/api/v1/")) {
             return true;
         }
-        if ("/api/v1/health".equals(path) && HttpMethod.GET.matches(request.getMethod())) {
+        if (("/api/v1/health".equals(path) || "/api/v1/health/ready".equals(path))
+                && HttpMethod.GET.matches(request.getMethod())) {
             return true;
         }
         return "/api/v1/users".equals(path) && HttpMethod.POST.matches(request.getMethod());
