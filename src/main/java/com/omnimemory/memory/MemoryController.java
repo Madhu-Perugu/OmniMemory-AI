@@ -3,6 +3,7 @@ package com.omnimemory.memory;
 import com.omnimemory.auth.CurrentUser;
 import com.omnimemory.auth.UserPrincipal;
 import com.omnimemory.memory.dto.CreateMemoryRequest;
+import com.omnimemory.memory.dto.ExpiredCleanupResponse;
 import com.omnimemory.memory.dto.MemoryExportResponse;
 import com.omnimemory.memory.dto.MemoryImportRequest;
 import com.omnimemory.memory.dto.MemoryImportResponse;
@@ -62,6 +63,18 @@ public class MemoryController {
         return memoryService.exportMemories(principal.userId(), includeInactive);
     }
 
+    @GetMapping("/page")
+    public org.springframework.data.domain.Page<MemoryResponse> listPaged(
+            @CurrentUser UserPrincipal principal,
+            @RequestParam(required = false) MemoryScope scope,
+            @RequestParam(required = false) String projectId,
+            @RequestParam(required = false) String sessionId,
+            @RequestParam(required = false) Boolean active,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return memoryService.listPaged(principal.userId(), scope, projectId, sessionId, active, page, size);
+    }
+
     @PostMapping("/import")
     @ResponseStatus(HttpStatus.CREATED)
     public MemoryImportResponse importMemories(
@@ -77,12 +90,24 @@ public class MemoryController {
         return memoryService.get(principal.userId(), memoryId);
     }
 
+    @GetMapping("/{memoryId}/history")
+    public List<MemoryResponse> getHistory(
+            @CurrentUser UserPrincipal principal,
+            @PathVariable String memoryId) {
+        return memoryService.getHistory(principal.userId(), memoryId);
+    }
+
     @PatchMapping("/{memoryId}")
     public MemoryResponse update(
             @CurrentUser UserPrincipal principal,
             @PathVariable String memoryId,
             @Valid @RequestBody UpdateMemoryRequest request) {
         return memoryService.update(principal.userId(), memoryId, request);
+    }
+
+    @DeleteMapping("/expired")
+    public ExpiredCleanupResponse deactivateExpired(@CurrentUser UserPrincipal principal) {
+        return memoryService.deactivateExpired(principal.userId());
     }
 
     @DeleteMapping("/{memoryId}")

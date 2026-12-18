@@ -7,6 +7,7 @@ import com.omnimemory.conversation.ConversationService;
 import com.omnimemory.conversation.Message;
 import com.omnimemory.conversation.MessageRepository;
 import com.omnimemory.memory.dto.CreateMemoryRequest;
+import com.omnimemory.memory.dto.ExpiredCleanupResponse;
 import com.omnimemory.memory.dto.MemoryExportResponse;
 import com.omnimemory.memory.dto.MemoryImportRequest;
 import com.omnimemory.memory.dto.MemoryImportResponse;
@@ -228,6 +229,21 @@ public class MemoryService {
             }
         }
         return new MemoryImportResponse(request.memories().size(), imported, deduplicated, results);
+    }
+
+    @Transactional
+    public ExpiredCleanupResponse deactivateExpired(String userId) {
+        Instant now = Instant.now();
+        List<Memory> activeMemories = memoryRepository.findAllByUserIdAndActiveTrueOrderByImportanceDescUpdatedAtDesc(userId);
+        int count = 0;
+        for (Memory memory : activeMemories) {
+            if (memory.isExpired(now)) {
+                memory.setActive(false);
+                memoryRepository.save(memory);
+                count++;
+            }
+        }
+        return new ExpiredCleanupResponse(count);
     }
 
     @Transactional(readOnly = true)

@@ -193,4 +193,21 @@ class MemoryServiceTest {
         List<MemoryResponse> history = memoryService.getHistory("u-1", "m-1");
         assertThat(history).extracting(MemoryResponse::id).containsExactly("m-1", "m-2");
     }
+
+    @Test
+    void deactivatesOnlyExpiredMemories() {
+        User alice = new User("alice", "alice@example.com", "hash");
+        Memory expired = new Memory(alice, null, null, null, MemoryScope.GLOBAL,
+                MemoryCategory.TASK, "Old", "Expired", null, 3);
+        expired.setExpiresAt(java.time.Instant.now().minusSeconds(60));
+        Memory active = new Memory(alice, null, null, null, MemoryScope.GLOBAL,
+                MemoryCategory.FACT, "Keep", "Still valid", null, 3);
+        when(memoryRepository.findAllByUserIdAndActiveTrueOrderByImportanceDescUpdatedAtDesc("u-1"))
+                .thenReturn(List.of(expired, active));
+
+        var result = memoryService.deactivateExpired("u-1");
+        assertThat(result.deactivatedCount()).isEqualTo(1);
+        assertThat(expired.isActive()).isFalse();
+        assertThat(active.isActive()).isTrue();
+    }
 }
