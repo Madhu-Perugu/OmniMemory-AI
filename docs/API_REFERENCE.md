@@ -14,6 +14,7 @@ All `/api/v1/**` endpoints **except** `GET /api/v1/health` and `POST /api/v1/use
 
 ## 1. Health
 - `GET /api/v1/health` — Public liveness check → `200 OK` `{ "status": "UP", "service": "omnimemory-ai", "timestamp": "..." }`.
+- `GET /api/v1/health/ready` — Public database readiness check (`SELECT 1`) → `200 OK` `{ "status": "UP", "database": "UP", "timestamp": "..." }` or `503 Service Unavailable`.
 
 ## 2. Users
 - `POST /api/v1/users` — Public registration (rate-limited: `60 req/min` default; requires `X-Registration-Token` if `omnimemory.auth.registration-token` / `OMNIMEMORY_REGISTRATION_TOKEN` is configured).
@@ -50,7 +51,10 @@ All `/api/v1/**` endpoints **except** `GET /api/v1/health` and `POST /api/v1/use
 - `POST /api/v1/memories` — `{ "scope": "GLOBAL|PROJECT|SESSION", "projectId", "sessionId", "sourceConversationId", "sourceMessageId", "supersedesMemoryId", "category": "PREFERENCE|DECISION|FACT|TASK", "title", "content", "tags", "importance": 1..5, "confidence": 0.0..1.0, "expiresAt" }` → `201 Created` (returns `deduplicated` & `conflictDetected` flags).
 - `GET /api/v1/memories?scope=...&projectId=...&sessionId=...&category=...&query=...&active=true` → `200 OK`.
 - `GET /api/v1/memories/{memoryId}` → `200 OK`.
+- `GET /api/v1/memories/{memoryId}/history` — Chronological version history (oldest → newest) → `200 OK`.
+- `GET /api/v1/memories/page?scope=...&projectId=...&sessionId=...&active=true&page=0&size=20` — DB-level paginated memories → `200 OK` (`Page<MemoryResponse>`).
 - `PATCH /api/v1/memories/{memoryId}` — Updating `title`/`content` creates a new version and supersedes the prior record → `200 OK`.
+- `DELETE /api/v1/memories/expired` — Deactivate all expired active memories owned by the user → `200 OK` `{ "deactivatedCount": ... }`.
 - `DELETE /api/v1/memories/{memoryId}` — Soft-deactivates (`active=false`) → `204 No Content`.
 - `GET /api/v1/memories/export?includeInactive=false` — Export owned memories as `{ "exportedAt", "count", "memories" }` → `200 OK`.
 - `POST /api/v1/memories/import` — Batch import `{ "memories": [ ... ] }` (up to 500 items per request) with deduplication → `201 Created` `{ "totalSubmitted", "imported", "deduplicated", "memories" }`.

@@ -76,6 +76,8 @@ User identity is resolved from `McpTransportContext`—**no tool accepts a `user
 | `list_projects` | *(none)* | `archived` | Lists owned projects so agents can discover `projectId` values |
 | `create_project` | `name` | `description` | Creates a new project owned by the authenticated user |
 | `list_sessions` | *(none)* | `projectId`, `status` (`ACTIVE`\|`CLOSED`) | Lists owned sessions so agents can discover `sessionId` values |
+| `create_session` | `clientPlatform` | `projectId` | Starts a new user-owned session, optionally linked to a project |
+| `close_session` | `sessionId` | *(none)* | Closes an active user-owned session |
 | `get_memory_history` | `memoryId` | *(none)* | Returns chronological version lineage (oldest → newest) |
 
 ---
