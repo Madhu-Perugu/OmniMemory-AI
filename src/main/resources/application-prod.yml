@@ -26,6 +26,12 @@ omnimemory:
     requests-per-minute: ${RATE_LIMIT_RPM:60}
   context:
     max-chars: ${CONTEXT_MAX_CHARS:8000}
+  semantic:
+    enabled: ${SEMANTIC_ENABLED:false}
+    endpoint: ${SEMANTIC_ENDPOINT:http://localhost:11434/api/embeddings}
+    model: ${SEMANTIC_MODEL:nomic-embed-text}
+    api-key: ${SEMANTIC_API_KEY:}
+    weight: ${SEMANTIC_WEIGHT:25.0}
 
 logging:
   level:
